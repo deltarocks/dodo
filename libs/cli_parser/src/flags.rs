@@ -157,14 +157,6 @@ pub struct CheckFlags {
   pub check_js: bool,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct SyncTypesFlags {
-  /// Files, directories, or remote modules to use as module graph roots.
-  /// These scope dependency discovery, not the generated TypeScript project.
-  /// An empty list discovers dependencies from the entire project.
-  pub roots: Vec<String>,
-}
-
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum JavaScriptEngine {
   #[default]
@@ -222,6 +214,8 @@ pub struct CompileFlags {
   /// JS engine the compiled binary should run on. Named `engine` because
   /// `deno desktop --backend` already means the render backend.
   pub engine: JavaScriptEngine,
+  pub snapshot: bool,
+  pub strip_sources: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -280,6 +274,8 @@ pub struct DesktopFlags {
   /// the full managed snapshot. Same opt-in semantics as
   /// `deno compile --exclude-unused-npm`.
   pub exclude_unused_npm: bool,
+  pub snapshot: bool,
+  pub strip_sources: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -812,7 +808,6 @@ pub enum DenoSubcommand {
   Link(LinkFlags),
   Unlink(UnlinkFlags),
   Lsp,
-  SyncTypes(SyncTypesFlags),
   Lint(LintFlags),
   Repl(ReplFlags),
   Run(RunFlags),

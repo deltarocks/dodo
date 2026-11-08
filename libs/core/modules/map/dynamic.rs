@@ -29,12 +29,13 @@ pub(super) type PrepareLoadFuture =
 
 pub(super) struct DynImportModEvaluate {
   load_id: ModuleLoadId,
-  module_id: ModuleId,
+  pub(super) module_id: ModuleId,
   promise: v8::Global<v8::Promise>,
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct DynImportState {
+  specifier: String,
   resolver: v8::Global<v8::PromiseResolver>,
   cped: v8::Global<v8::Value>,
   phase: ModuleImportPhase,
@@ -60,6 +61,13 @@ impl ModuleMap {
       ResolutionKind::DynamicImport,
       &HashMap::new(),
     );
+
+    if self.data.borrow().hmr.is_some()
+      && let Ok(module_specifier) = &resolve_response
+      && let Some(hmr) = &mut self.data.borrow_mut().hmr
+    {
+      hmr.add_dep(&referrer, module_specifier.as_str());
+    }
 
     // Fast path: if the module is already loaded, resolve the import
     // immediately without async work.
@@ -161,6 +169,7 @@ impl ModuleMap {
       }
     }
 
+    let pending_specifier = specifier.clone();
     let load = RecursiveModuleLoad::new_dynamic_import(
       specifier,
       referrer,
@@ -173,6 +182,7 @@ impl ModuleMap {
     self.dynamic_import_map.borrow_mut().insert(
       load.id(),
       DynImportState {
+        specifier: pending_specifier,
         resolver: resolver_handle,
         cped: cped_handle,
         phase,
@@ -189,6 +199,15 @@ impl ModuleMap {
     self.preparing_dynamic_imports.push(fut);
 
     true
+  }
+
+  pub(crate) fn pending_dynamic_import_specifiers(&self) -> Vec<String> {
+    self
+      .dynamic_import_map
+      .borrow()
+      .values()
+      .map(|state| state.specifier.clone())
+      .collect()
   }
 
   pub(crate) fn has_pending_dynamic_imports(&self) -> bool {
