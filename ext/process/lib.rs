@@ -1344,7 +1344,7 @@ fn compute_run_cmd_and_check_permissions(
   Ok((cmd, run_env))
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct EnvVarKey {
   inner: OsString,
   // Windows treats env vars as case insensitive, so use
@@ -1452,8 +1452,8 @@ fn compute_run_env(
   };
   let mut envs = HashMap::new();
   let mut inherited_envs = HashSet::new();
+  let process_env = deno_os::ProcessEnvGuard::lock();
   if !arg_clear_env {
-    let process_env = deno_os::ProcessEnvGuard::lock();
     for (key, value) in process_env.vars_os() {
       if !process_env.is_modified(&key) {
         inherited_envs.insert(EnvVarKey::new(key.clone()));
@@ -1462,8 +1462,14 @@ fn compute_run_env(
     }
   }
   for (key, value) in arg_envs {
+    let is_unchanged = !process_env.is_modified(key)
+      && process_env.var_os(key).is_some_and(|v| v == value.as_str());
     let key = EnvVarKey::from_str(key);
-    inherited_envs.remove(&key);
+    if is_unchanged {
+      inherited_envs.insert(key.clone());
+    } else {
+      inherited_envs.remove(&key);
+    }
     envs.insert(key, OsString::from(value));
   }
   Ok(RunEnv {
@@ -2023,6 +2029,20 @@ enum SignalArg {
   Int(i32),
 }
 
+pub fn is_own_child_process(state: &OpState, pid: i32) -> bool {
+  let pid = if cfg!(unix) {
+    pid.unsigned_abs()
+  } else {
+    pid as u32
+  };
+  state.resource_table.names().any(|(rid, _)| {
+    state
+      .resource_table
+      .get::<ChildResource>(rid)
+      .is_ok_and(|child| child.pid == pid)
+  })
+}
+
 #[op2(stack_trace)]
 fn op_spawn_kill(
   state: &mut OpState,
@@ -2396,7 +2416,7 @@ mod deprecated {
     #[serde] signal: SignalArg,
     #[string] api_name: String,
   ) -> Result<(), ProcessError> {
-    if pid != std::process::id() as i32 {
+    if pid != std::process::id() as i32 && !is_own_child_process(state, pid) {
       state
         .borrow_mut::<PermissionsContainer>()
         .check_run_all(&api_name)?;

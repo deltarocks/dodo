@@ -998,7 +998,7 @@ pub fn op_fs_read_link_sync(
     .borrow_mut::<deno_permissions::PermissionsContainer>()
     .check_open(
       Cow::Borrowed(Path::new(path)),
-      OpenAccessKind::ReadNoFollow,
+      OpenAccessKind::ReadLink,
       Some("Deno.readLink()"),
     )?;
 
@@ -1021,7 +1021,7 @@ pub async fn op_fs_read_link_async(
       .borrow_mut::<deno_permissions::PermissionsContainer>()
       .check_open(
         Cow::Owned(PathBuf::from(path)),
-        OpenAccessKind::ReadNoFollow,
+        OpenAccessKind::ReadLink,
         Some("Deno.readLink()"),
       )?;
     (state.borrow::<FileSystemRc>().clone(), path)

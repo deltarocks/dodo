@@ -631,7 +631,7 @@ static RUN_ARGS: &[ArgDef] = &[
     .require_equals()
     .value_delimiter(',')
     .conflicts_with(&["watch"])
-.help("Watch for file changes and hot-replace modules. The process restarts if hot replacement fails.\n  Local files from entry point module graph are watched by default.\n  Additional paths might be watched by passing them as arguments to this flag."),
+.help("Watch for file changes and apply them through import.meta.hot. The process restarts if no module accepts the change.\n  Local files from entry point module graph are watched by default.\n  Additional paths might be watched by passing them as arguments to this flag."),
   ArgDef::new("watch-exclude")
     .long("watch-exclude")
     .action(ArgAction::Append)
@@ -713,7 +713,7 @@ pub static RUN_SUBCOMMAND: CommandDef = CommandDef {
 
 pub static WATCH_SUBCOMMAND: CommandDef = CommandDef {
   name: "watch",
-  about: "Run a JavaScript or TypeScript program, watching for file changes and hot-replacing modules",
+  about: "Run a JavaScript or TypeScript program, watching for file changes and applying them through import.meta.hot",
   aliases: &[],
   args: RUN_ARGS,
   arg_groups: RUN_ARG_GROUPS,
@@ -777,7 +777,7 @@ pub static SERVE_SUBCOMMAND: CommandDef = CommandDef {
       .require_equals()
       .value_delimiter(',')
       .conflicts_with(&["watch"])
-.help("Watch for file changes and hot-replace modules. The process restarts if hot replacement fails.\n  Local files from entry point module graph are watched by default.\n  Additional paths might be watched by passing them as arguments to this flag."),
+.help("Watch for file changes and apply them through import.meta.hot. The process restarts if no module accepts the change.\n  Local files from entry point module graph are watched by default.\n  Additional paths might be watched by passing them as arguments to this flag."),
     ArgDef::new("watch-exclude")
       .long("watch-exclude")
       .action(ArgAction::Append)
@@ -1836,6 +1836,15 @@ pub static COMPILE_SUBCOMMAND: CommandDef = CommandDef {
       .action(ArgAction::Set)
       .num_args(NumArgs::Exact(1))
 .help("Stable identity for the compiled app.\n  Determines where origin-bound storage such as the default `Deno.openKv()`,\n  `localStorage` and `caches` is persisted (under the platform's app data directory).\n  Defaults to the output file name. Set this to keep storage stable across renames."),
+    ArgDef::new("snapshot")
+      .long("snapshot")
+      .set_true()
+.help("Experimental. Evaluate the entrypoint at compile time and embed a V8 heap snapshot.\n  Top-level code runs once while compiling (with import.meta.main === false); at startup the\n  snapshot is restored and the entrypoint's exported main() function is called.\n  Only supported for the host target."),
+    ArgDef::new("strip-sources")
+      .long("strip-sources")
+      .set_true()
+      .requires(&["snapshot"])
+.help("Experimental. Leave the source code of modules evaluated into the snapshot out of the executable.\n  Writes source maps for decoding stack traces to <output>.sourcemaps/.\n  Function.prototype.toString() of stripped functions returns placeholder text."),
     ArgDef::new("exclude-unused-npm")
       .long("exclude-unused-npm")
       .set_true()
@@ -3079,6 +3088,15 @@ pub static DESKTOP_SUBCOMMAND: CommandDef = CommandDef {
       .long("exclude-unused-npm")
       .set_true()
 .help("Embed only the npm packages reachable from the module graph (managed npm; no node_modules directory).\n  Without this flag the full managed npm snapshot from the lockfile / package.json is embedded.\n  Reduces binary size when the lockfile contains packages the entrypoint does not import.\n  Skips packages that are only reached through non-statically-analyzable dynamic imports;\n  pass those with --include npm:<pkg> if needed."),
+    ArgDef::new("snapshot")
+      .long("snapshot")
+      .set_true()
+.help("Experimental. Evaluate the entrypoint at build time and embed a V8 heap snapshot in the app.\n  Top-level code runs once while building (with import.meta.main === false); at startup the\n  snapshot is restored and the entrypoint's exported main() function or default fetch handler is called.\n  Desktop APIs (Deno.BrowserWindow, Deno.desktop, ...) are installed at startup, so use them from main().\n  Only supported for the host target."),
+    ArgDef::new("strip-sources")
+      .long("strip-sources")
+      .set_true()
+      .requires(&["snapshot"])
+.help("Experimental. Leave the source code of modules evaluated into the snapshot out of the app.\n  Writes source maps for decoding stack traces to <output>.sourcemaps/.\n  Function.prototype.toString() of stripped functions returns placeholder text."),
     ArgDef::new("output")
       .short('o')
       .long("output")

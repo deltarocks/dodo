@@ -53,6 +53,7 @@ use deno_package_json::PackageJsonDepValue;
 use deno_resolver::DenoResolveErrorKind;
 use deno_resolver::cjs::CjsTracker;
 use deno_resolver::cjs::IsCjsResolutionMode;
+use deno_resolver::file_fetcher::NpmSources;
 use deno_resolver::loader::NpmModuleLoader;
 use deno_resolver::npm::ByonmNpmResolverCreateOptions;
 use deno_resolver::npm::CreateInNpmPkgCheckerOptions;
@@ -110,6 +111,7 @@ use crate::node::DenoRtNodeCodeTranslator;
 use crate::node::DenoRtNodeResolver;
 use crate::node::DenoRtNpmModuleLoader;
 use crate::node::DenoRtNpmReqResolver;
+use crate::stripped_sources::SourceSlots;
 
 struct SharedModuleLoaderState {
   blob_store: Arc<BlobStore>,
@@ -123,6 +125,9 @@ struct SharedModuleLoaderState {
   npm_req_resolver: Arc<DenoRtNpmReqResolver>,
   vfs: Arc<FileBackedVfs>,
   workspace_resolver: WorkspaceResolver<DenoRtSys>,
+  source_slots: Option<Arc<SourceSlots>>,
+  strict_npm: NpmSources,
+  in_npm_pkg_checker: DenoInNpmPackageChecker,
 }
 
 impl SharedModuleLoaderState {
@@ -479,7 +484,18 @@ impl EmbeddedModuleLoader {
       return deno_core::ModuleLoadResponse::Sync(Err(err));
     }
 
-    if self.shared.node_resolver.in_npm_package(original_specifier) {
+    if self.shared.node_resolver.in_npm_package(original_specifier)
+      && !self.shared.strict_npm.includes(
+        self
+          .shared
+          .in_npm_pkg_checker
+          .npm_package_name(original_specifier)
+          .as_deref(),
+      )
+    {
+      if let Some(slots) = &self.shared.source_slots {
+        slots.skip(original_specifier.as_str());
+      }
       let loader = self.clone();
       let shared = self.shared.clone();
       let original_specifier = original_specifier.clone();
@@ -576,6 +592,9 @@ impl EmbeddedModuleLoader {
           }
         };
         if is_maybe_cjs {
+          if let Some(slots) = &self.shared.source_slots {
+            slots.skip(module_specifier.as_str());
+          }
           let original_specifier = original_specifier.clone();
           let module_specifier = module_specifier.clone();
           let loader = self.clone();
@@ -629,13 +648,26 @@ impl EmbeddedModuleLoader {
             .boxed_local(),
           )
         } else {
-          let module_source = module_source.into_for_v8();
+          let stripped = match &self.shared.source_slots {
+            Some(slots) if module_type == ModuleType::JavaScript => {
+              module_source.static_bytes().and_then(|source| {
+                slots.fill(module_specifier.as_str(), source)
+              })
+            }
+            _ => None,
+          };
+          let module_source = match stripped {
+            Some(source) => ModuleSourceCode::String(source.into()),
+            None => module_source.into_for_v8(),
+          };
           // Only JavaScript modules produce a V8 code cache. Requesting the
           // code cache for other module types (JSON, Wasm, etc.) would still
           // bump the `FirstRun` strategy's pending counter via `get_sync`
           // without a matching `set_sync`, preventing the cache from ever
           // being serialized. See https://github.com/denoland/deno/issues/31766
-          let code_cache_entry = if module_type == ModuleType::JavaScript {
+          let code_cache_entry = if module_type == ModuleType::JavaScript
+            && !crate::binary::hmr_sources_enabled()
+          {
             self
               .shared
               .get_code_cache(module_specifier, module_source.as_bytes())
@@ -1406,6 +1438,8 @@ pub async fn run_with_options(
     npm_snapshot,
     root_path,
     vfs,
+    startup_snapshot,
+    stripped_sources,
   } = data;
 
   let root_cert_store_provider = Arc::new(StandaloneRootCertStoreProvider {
@@ -1417,11 +1451,24 @@ pub async fn run_with_options(
   // use a dummy npm registry url
   let npm_registry_url = Url::parse("https://localhost/").unwrap();
   let root_dir_url = Arc::new(Url::from_directory_path(&root_path).unwrap());
+  if let Some(watch_dir) = &hmr_watch_dir {
+    crate::binary::enable_hmr_sources(root_path.clone(), watch_dir.clone());
+  }
   let workspace_root_path =
     hmr_watch_dir.clone().unwrap_or_else(|| root_path.clone());
   let workspace_root_dir_url =
     Arc::new(Url::from_directory_path(&workspace_root_path).unwrap());
   let entrypoint = root_dir_url.join(&metadata.entrypoint_key).unwrap();
+  if hmr_watch_dir.is_some()
+    && let Ok(entrypoint_path) = entrypoint.to_file_path()
+    && !crate::binary::hmr_source_path(&entrypoint_path)
+      .is_some_and(|path| path.exists())
+  {
+    log::warn!(
+      "HMR: the entrypoint {} was not found in the watched directory; hot updates are disabled",
+      entrypoint
+    );
+  }
   // When this process was spawned by node:child_process.fork() from a compiled
   // binary, the parent asks us to run a specific embedded module instead of the
   // baked-in entrypoint (see ext/node/polyfills/child_process.ts). Otherwise a
@@ -1435,6 +1482,7 @@ pub async fn run_with_options(
     // SAFETY: single-threaded during startup, before the runtime is created.
     unsafe { std::env::remove_var(INTERNAL_CHILD_ENTRYPOINT_ENV_VAR) };
   }
+  let snapshot_entrypoint = entrypoint.clone();
   let main_module = if let Some(url) = override_main_module {
     url
   } else {
@@ -1454,6 +1502,7 @@ pub async fn run_with_options(
       _ => entrypoint,
     }
   };
+  let runs_snapshot_entrypoint = main_module == snapshot_entrypoint;
   let npm_global_cache_dir = root_path.join(".deno_compile_node_modules");
   let pkg_json_resolver = Arc::new(PackageJsonResolver::new(
     sys.clone(),
@@ -1675,7 +1724,27 @@ pub async fn run_with_options(
       metadata.workspace_resolver.catalogs,
     )
   };
+  let snapshot_build_out = std::env::var_os(
+    deno_lib::standalone::binary::STARTUP_SNAPSHOT_OUT_ENV_VAR,
+  )
+  .map(PathBuf::from);
+  if snapshot_build_out.is_some() {
+    // SAFETY: called before the V8 platform and any other threads start.
+    unsafe {
+      std::env::remove_var(
+        deno_lib::standalone::binary::STARTUP_SNAPSHOT_OUT_ENV_VAR,
+      )
+    };
+  }
+  let snapshot_build_out = snapshot_build_out.filter(|_| {
+    metadata.vfs_root.is_some()
+      && startup_snapshot.is_none()
+      && runs_snapshot_entrypoint
+  });
+  let main_startup_snapshot =
+    startup_snapshot.filter(|_| runs_snapshot_entrypoint);
   let code_cache = match metadata.code_cache_key {
+    Some(_) if snapshot_build_out.is_some() => None,
     Some(code_cache_key) => Some(Arc::new(DenoCompileCodeCache::new(
       root_path.with_file_name(format!(
         "{}.cache",
@@ -1687,6 +1756,17 @@ pub async fn run_with_options(
       log::debug!("Code cache disabled.");
       None
     }
+  };
+  let source_slots = if snapshot_build_out.is_some() && metadata.strip_sources {
+    Some(Arc::new(SourceSlots::for_build(
+      modules.embedded_module_count(),
+    )))
+  } else if main_startup_snapshot.is_some() {
+    stripped_sources
+      .as_ref()
+      .map(|table| Arc::new(SourceSlots::for_runtime(table)))
+  } else {
+    None
   };
   let blob_store = Arc::new(BlobStore::default());
   let module_loader_factory = StandaloneModuleLoaderFactory {
@@ -1707,6 +1787,11 @@ pub async fn run_with_options(
       npm_req_resolver,
       vfs: vfs.clone(),
       workspace_resolver,
+      source_slots: source_slots
+        .clone()
+        .filter(|_| snapshot_build_out.is_some()),
+      strict_npm: metadata.strict_npm.clone(),
+      in_npm_pkg_checker: in_npm_pkg_checker.clone(),
     }),
     sys: sys.clone(),
   };
@@ -1828,6 +1913,12 @@ pub async fn run_with_options(
       std::env::var("DENO_DISABLE_OFFSCREEN_CANVAS").as_deref(),
       Ok("1") | Ok("true")
     ),
+    main_startup_snapshot,
+    will_snapshot: snapshot_build_out.is_some(),
+    main_trailing_external_references: source_slots
+      .as_ref()
+      .map(|slots| slots.external_pointers())
+      .unwrap_or_default(),
   };
   let worker_factory = LibMainWorkerFactory::new(
     blob_store,
@@ -1850,7 +1941,22 @@ pub async fn run_with_options(
   );
 
   // Initialize v8 once from the main thread.
-  v8_set_flags(construct_v8_flags(&[], &metadata.v8_flags, vec![]));
+  let snapshot_v8_flags = if source_slots.is_none() {
+    vec![]
+  } else if snapshot_build_out.is_some() {
+    vec![
+      "--no-lazy".to_string(),
+      "--no-enable-lazy-source-positions".to_string(),
+      "--no-flush-bytecode".to_string(),
+    ]
+  } else {
+    vec!["--no-flush-bytecode".to_string()]
+  };
+  v8_set_flags(construct_v8_flags(
+    &snapshot_v8_flags,
+    &metadata.v8_flags,
+    vec![],
+  ));
   let is_single_threaded = metadata
     .v8_flags
     .contains(&String::from("--single-threaded"));
@@ -1935,39 +2041,22 @@ pub async fn run_with_options(
   }
 
   if let Some(watch_dir) = hmr_watch_dir {
-    let mut hmr_runner =
-      crate::hmr::setup_desktop_hmr(&mut worker, watch_dir, root_path.clone())?;
-    if let Some(cb) = hmr_on_reload {
-      hmr_runner.set_on_reload(cb);
-    }
-
-    // Run one event loop tick so the inspector processes the
-    // Debugger.enable / Runtime.enable messages before we load modules.
-    // This ensures scriptParsed notifications are emitted during module load.
-    worker.run_event_loop(false).await?;
+    let mut hmr_host = crate::hmr::DesktopHmrHost::new(
+      watch_dir,
+      root_path.clone(),
+      hmr_on_reload,
+    )?;
+    worker.enable_hmr();
 
     worker.execute_load_phase().await?;
 
     loop {
-      let hmr_fut = hmr_runner.run();
-      let event_loop_fut = worker.run_event_loop(false);
-
-      tokio::select! {
-        hmr_result = hmr_fut => {
-          if let Err(e) = hmr_result {
-            log::error!("HMR error: {:?}", e);
-          }
-        }
-        event_loop_result = event_loop_fut => {
-          event_loop_result?;
-          let web_continue = worker.dispatch_beforeunload_event()?;
-          if !web_continue {
-            let node_continue =
-              worker.dispatch_process_beforeexit_event()?;
-            if !node_continue {
-              break;
-            }
-          }
+      worker.run_event_loop_with_hmr(&mut hmr_host).await?;
+      let web_continue = worker.dispatch_beforeunload_event()?;
+      if !web_continue {
+        let node_continue = worker.dispatch_process_beforeexit_event()?;
+        if !node_continue {
+          break;
         }
       }
     }
@@ -1988,6 +2077,22 @@ pub async fn run_with_options(
       .await
       .map_err(desktop_startup_error)?;
     Ok(worker.run_event_loop_to_completion().await?)
+  } else if let Some(out) = snapshot_build_out {
+    let main_module = match worker.prepare_snapshot().await {
+      Ok(main_module) => main_module,
+      Err(err) => {
+        std::mem::forget(worker);
+        return Err(err.into());
+      }
+    };
+    let snapshot = worker.snapshot(main_module);
+    std::fs::write(&out, &snapshot)?;
+    if let Some(slots) = &source_slots {
+      let mut table_path = out.into_os_string();
+      table_path.push(".stripped");
+      std::fs::write(table_path, serde_json::to_vec(&slots.table())?)?;
+    }
+    Ok(0)
   } else {
     let exit_code = worker.run().await?;
     Ok(exit_code)

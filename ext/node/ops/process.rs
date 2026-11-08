@@ -256,7 +256,9 @@ pub fn op_node_process_kill(
   #[smi] pid: i32,
   #[smi] sig: i32,
 ) -> Result<i32, deno_permissions::PermissionCheckError> {
-  if pid != std::process::id() as i32 {
+  if pid != std::process::id() as i32
+    && !deno_process::is_own_child_process(state, pid)
+  {
     state
       .borrow_mut::<PermissionsContainer>()
       .check_run_all("process.kill")?;

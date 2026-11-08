@@ -13663,7 +13663,7 @@ fn lsp_jupyter_completions() {
       "detail": ("function Deno.readTextFile(path: string | URL, options?: Deno.ReadFileOptions): Promise<string>"),
       "documentation": {
         "kind": "markdown",
-        "value": "Asynchronously reads and returns the entire contents of a file as an UTF-8\ndecoded string.\n\n```ts\nconst data = await Deno.readTextFile(\"hello.txt\");\nconsole.log(data);\n```\n\nThe returned promise rejects if the operation fails, for example with\n[`Deno.errors.NotFound`](file:///%24deno/types/deno/lib.deno.ns.d.ts#176,18-176,26) if the file does not exist,\n[`Deno.errors.IsADirectory`](file:///%24deno/types/deno/lib.deno.ns.d.ts#309,18-309,30) if `path` refers to a directory, or\n[`Deno.errors.PermissionDenied`](file:///%24deno/types/deno/lib.deno.ns.d.ts#187,18-187,34) if the required permission has not\nbeen granted.\n\nRequires `allow-read` permission.\n\n*@tags* — allow-read\n\n*@category* — File System",
+        "value": "Asynchronously reads and returns the entire contents of a file as an UTF-8\ndecoded string.\n\n```ts\nconst data = await Deno.readTextFile(\"hello.txt\");\nconsole.log(data);\n```\n\nThe returned promise rejects if the operation fails, for example with\n[`Deno.errors.NotFound`](file:///%24deno/types/deno/lib.deno.ns.d.ts#294,18-294,26) if the file does not exist,\n[`Deno.errors.IsADirectory`](file:///%24deno/types/deno/lib.deno.ns.d.ts#427,18-427,30) if `path` refers to a directory, or\n[`Deno.errors.PermissionDenied`](file:///%24deno/types/deno/lib.deno.ns.d.ts#305,18-305,34) if the required permission has not\nbeen granted.\n\nRequires `allow-read` permission.\n\n*@tags* — allow-read\n\n*@category* — File System",
       },
       "sortText": "11",
     }),

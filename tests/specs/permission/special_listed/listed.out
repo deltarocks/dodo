@@ -1,0 +1,27 @@
+status ok
+net ok
+readDir ok
+pid status ok
+pid net ok
+pid stat ok
+readlink exe ok
+readlink cwd ok
+readlink root ok
+readlink fd ok
+oom_score_adj ok
+shm write ok
+shm read ok
+shm remove ok
+cgroup read NotFound
+cgroup write NotFound
+cgroup stat NotFound
+cgroup remove NotFound
+environ NotCapable
+mem read NotCapable
+mem write NotCapable
+root NotCapable
+cwd NotCapable
+exe NotCapable
+fd NotCapable
+readlink through root NotCapable
+sysctl NotCapable

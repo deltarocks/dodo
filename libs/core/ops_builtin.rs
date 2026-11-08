@@ -45,6 +45,7 @@ macro_rules! builtin_ops {
 }
 
 builtin_ops! {
+  op_wasm_snapshot_parse,
   op_close,
   op_try_close,
   op_cancel_read,
@@ -104,6 +105,10 @@ builtin_ops! {
   ops_builtin_types::op_is_weak_map,
   ops_builtin_types::op_is_weak_set,
   ops_builtin_v8::op_add_main_module_handler,
+  ops_builtin_v8::op_hmr_importers,
+  ops_builtin_v8::op_hmr_deps,
+  ops_builtin_v8::op_hmr_evict,
+  ops_builtin_v8::op_hmr_resolve,
   ops_builtin_v8::op_set_handled_promise_rejection_handler,
   ops_builtin_v8::op_timer_schedule,
   ops_builtin_v8::op_timer_track,
@@ -575,6 +580,63 @@ fn op_str_byte_length<'s, 'i>(
 #[smi]
 pub fn op_cancel_handle(state: &mut OpState) -> u32 {
   state.resource_table.add(CancelHandle::new())
+}
+
+#[derive(serde::Serialize)]
+struct WasmSnapshotDescriptor {
+  module: Option<String>,
+  name: String,
+  kind: &'static str,
+}
+
+#[derive(serde::Serialize)]
+struct WasmSnapshotInfo {
+  imports: Vec<WasmSnapshotDescriptor>,
+  exports: Vec<WasmSnapshotDescriptor>,
+}
+
+#[op2]
+#[serde]
+fn op_wasm_snapshot_parse(
+  #[buffer] bytes: &[u8],
+) -> Result<WasmSnapshotInfo, JsErrorBox> {
+  let deps = wasm_dep_analyzer::WasmDeps::parse(
+    bytes,
+    wasm_dep_analyzer::ParseOptions { skip_types: true },
+  )
+  .map_err(|err| JsErrorBox::type_error(err.to_string()))?;
+  let imports = deps
+    .imports
+    .iter()
+    .map(|import| WasmSnapshotDescriptor {
+      module: Some(import.module.to_string()),
+      name: import.name.to_string(),
+      kind: match import.import_type {
+        wasm_dep_analyzer::ImportType::Function(..) => "function",
+        wasm_dep_analyzer::ImportType::Table(..) => "table",
+        wasm_dep_analyzer::ImportType::Memory(..) => "memory",
+        wasm_dep_analyzer::ImportType::Global(..) => "global",
+        wasm_dep_analyzer::ImportType::Tag(..) => "tag",
+      },
+    })
+    .collect();
+  let exports = deps
+    .exports
+    .iter()
+    .map(|export| WasmSnapshotDescriptor {
+      module: None,
+      name: export.name.to_string(),
+      kind: match export.export_type {
+        wasm_dep_analyzer::ExportType::Function(..) => "function",
+        wasm_dep_analyzer::ExportType::Table => "table",
+        wasm_dep_analyzer::ExportType::Memory => "memory",
+        wasm_dep_analyzer::ExportType::Global(..) => "global",
+        wasm_dep_analyzer::ExportType::Tag => "tag",
+        wasm_dep_analyzer::ExportType::Unknown => "unknown",
+      },
+    })
+    .collect();
+  Ok(WasmSnapshotInfo { imports, exports })
 }
 
 #[op2]

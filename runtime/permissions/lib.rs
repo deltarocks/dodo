@@ -174,6 +174,7 @@ pub enum PermissionState {
 pub enum OpenAccessKind {
   Read,
   ReadNoFollow,
+  ReadLink,
   Write,
   WriteNoFollow,
   ReadWrite,
@@ -184,6 +185,7 @@ impl OpenAccessKind {
   pub fn is_no_follow(&self) -> bool {
     match self {
       OpenAccessKind::ReadNoFollow
+      | OpenAccessKind::ReadLink
       | OpenAccessKind::WriteNoFollow
       | OpenAccessKind::ReadWriteNoFollow => true,
       OpenAccessKind::Read
@@ -196,6 +198,7 @@ impl OpenAccessKind {
     match self {
       OpenAccessKind::Read
       | OpenAccessKind::ReadNoFollow
+      | OpenAccessKind::ReadLink
       | OpenAccessKind::ReadWrite
       | OpenAccessKind::ReadWriteNoFollow => true,
       OpenAccessKind::Write | OpenAccessKind::WriteNoFollow => false,
@@ -204,7 +207,9 @@ impl OpenAccessKind {
 
   pub fn is_write(&self) -> bool {
     match self {
-      OpenAccessKind::Read | OpenAccessKind::ReadNoFollow => false,
+      OpenAccessKind::Read
+      | OpenAccessKind::ReadNoFollow
+      | OpenAccessKind::ReadLink => false,
       OpenAccessKind::Write
       | OpenAccessKind::WriteNoFollow
       | OpenAccessKind::ReadWrite
@@ -2983,7 +2988,8 @@ impl<'a> SpecialFilePathQueryDescriptor<'a> {
     } = path;
     // On Linux, /proc may contain magic links that we don't want to resolve
     let is_linux_special_path = cfg!(target_os = "linux")
-      && (path.starts_with("/proc") || path.starts_with("/dev"));
+      && (path.starts_with("/proc")
+        || path.starts_with("/dev") && !path.starts_with("/dev/shm"));
     let needs_canonicalization =
       !is_windows_device_path && !is_linux_special_path;
     if needs_canonicalization {
@@ -3685,6 +3691,75 @@ impl UnaryPermission<FfiDescriptor> {
   }
 }
 
+fn is_unlistable_proc_path(path: &Path) -> bool {
+  let Ok(path) = path.strip_prefix("/proc") else {
+    return false;
+  };
+  let mut components = path.components();
+  while let Some(component) = components.next() {
+    match component.as_os_str().to_str() {
+      Some("mem" | "kcore" | "root" | "cwd" | "exe") => return true,
+      Some("fd" | "map_files") if components.clone().next().is_some() => {
+        return true;
+      }
+      _ => {}
+    }
+  }
+  false
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct SpecialFileGrants {
+  read: Vec<PathBuf>,
+  write: Vec<PathBuf>,
+}
+
+impl SpecialFileGrants {
+  fn new(
+    read: Option<&[ReadDescriptor]>,
+    write: Option<&[WriteDescriptor]>,
+  ) -> Self {
+    fn is_listable(path: &Path) -> bool {
+      ["/proc", "/sys", "/dev/shm"]
+        .iter()
+        .any(|dir| path.starts_with(dir))
+    }
+
+    Self {
+      read: read
+        .unwrap_or_default()
+        .iter()
+        .map(|desc| &desc.0.path)
+        .filter(|path| is_listable(path))
+        .cloned()
+        .collect(),
+      write: write
+        .unwrap_or_default()
+        .iter()
+        .map(|desc| &desc.0.path)
+        .filter(|path| {
+          is_listable(path)
+            && *path != Path::new("/proc")
+            && *path != Path::new("/sys")
+        })
+        .cloned()
+        .collect(),
+    }
+  }
+
+  fn allows(&self, path: &Path, access_kind: OpenAccessKind) -> bool {
+    let is_listed =
+      |grants: &[PathBuf]| grants.iter().any(|grant| path.starts_with(grant));
+    let followed_path = match access_kind {
+      OpenAccessKind::ReadLink => path.parent().unwrap_or(path),
+      _ => path,
+    };
+    !is_unlistable_proc_path(followed_path)
+      && (!access_kind.is_read() || is_listed(&self.read))
+      && (!access_kind.is_write() || is_listed(&self.write))
+  }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Permissions {
   // WARNING: update the methods below if ever adding anything here
@@ -3696,6 +3771,7 @@ pub struct Permissions {
   pub run: UnaryPermission<AllowRunDescriptor>,
   pub ffi: UnaryPermission<FfiDescriptor>,
   pub import: UnaryPermission<ImportDescriptor>,
+  special_files: SpecialFileGrants,
 }
 
 impl Permissions {
@@ -3892,11 +3968,20 @@ impl Permissions {
       );
     }
 
+    let allow_read = parse_maybe_vec(opts.allow_read.as_deref(), |item| {
+      parser.parse_read_descriptor(item)
+    })?;
+    let allow_write = parse_maybe_vec(opts.allow_write.as_deref(), |item| {
+      parser.parse_write_descriptor(item)
+    })?;
+
     Ok(Self {
+      special_files: SpecialFileGrants::new(
+        allow_read.as_deref(),
+        allow_write.as_deref(),
+      ),
       read: Permissions::new_unary_with_ignore(
-        parse_maybe_vec(opts.allow_read.as_deref(), |item| {
-          parser.parse_read_descriptor(item)
-        })?,
+        allow_read,
         parse_maybe_vec(opts.deny_read.as_deref(), |item| {
           parser.parse_read_descriptor(item)
         })?,
@@ -3905,13 +3990,7 @@ impl Permissions {
         })?,
         opts.prompt,
       ),
-      write: Permissions::new_unary(
-        parse_maybe_vec(opts.allow_write.as_deref(), |item| {
-          parser.parse_write_descriptor(item)
-        })?,
-        deny_write,
-        opts.prompt,
-      ),
+      write: Permissions::new_unary(allow_write, deny_write, opts.prompt),
       net: Permissions::new_unary(
         parse_maybe_vec(opts.allow_net.as_deref(), |item| {
           parser.parse_net_descriptor(item)
@@ -3981,6 +4060,7 @@ impl Permissions {
       run: UnaryPermission::allow_all(),
       ffi: UnaryPermission::allow_all(),
       import: UnaryPermission::allow_all(),
+      special_files: Default::default(),
     }
   }
 
@@ -4004,6 +4084,7 @@ impl Permissions {
       run: Permissions::new_unary(None, None, prompt),
       ffi: Permissions::new_unary(None, None, prompt),
       import: Permissions::new_unary(None, None, prompt),
+      special_files: Default::default(),
     }
   }
 }
@@ -4185,6 +4266,7 @@ impl PermissionsContainer {
     let mut worker_perms = Permissions::none_without_prompt();
 
     let mut inner = self.inner.lock();
+    worker_perms.special_files = inner.special_files.clone();
 
     // WARNING: When adding a permission here, ensure it is handled
     // in the worker_perms.all block above
@@ -4691,13 +4773,13 @@ impl PermissionsContainer {
         || path.starts_with("/proc")
         || path.starts_with("/sys")
       {
-        if path.ends_with("/environ") {
-          self.check_env_all()?;
-        } else if path.starts_with("/proc/pressure/") {
+        if path.starts_with("/proc/pressure/") {
           // Allow /proc/pressure/* files with just --allow-read since they are
           // read-only system monitoring files that only expose performance metrics
-        } else {
+        } else if !self.inner.lock().special_files.allows(&path, access_kind) {
           self.check_has_all_permissions(&path)?;
+        } else if path.starts_with("/proc") && path.ends_with("environ") {
+          self.check_env_all()?;
         }
       }
     } else if cfg!(unix) {
@@ -10880,6 +10962,193 @@ mod tests {
     )
     .unwrap();
     assert!(perms.import.check_all().is_err());
+  }
+
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn test_listed_special_files() {
+    use OpenAccessKind::*;
+
+    fn create(
+      read: Option<Vec<String>>,
+      write: Option<Vec<String>>,
+      env: Option<Vec<String>>,
+    ) -> PermissionsContainer {
+      let parser = TestPermissionDescriptorParser;
+      let perms = Permissions::from_options(
+        &parser,
+        &PermissionsOptions {
+          allow_read: read,
+          allow_write: write,
+          allow_env: env,
+          ..Default::default()
+        },
+      )
+      .unwrap();
+      PermissionsContainer::new(Arc::new(parser), perms)
+    }
+
+    #[track_caller]
+    fn check(
+      perms: &PermissionsContainer,
+      path: &str,
+      kind: OpenAccessKind,
+      expected: bool,
+    ) {
+      let result =
+        perms.check_open(Cow::Borrowed(Path::new(path)), kind, Some("api"));
+      assert_eq!(result.is_ok(), expected, "{path} {kind:?}");
+    }
+
+    for perms in [
+      create(Some(vec![]), Some(vec![]), Some(vec![])),
+      create(Some(svec!["/"]), Some(svec!["/", "/dev"]), Some(vec![])),
+    ] {
+      for path in [
+        "/proc/self/status",
+        "/proc/self/environ",
+        "/sys/fs/cgroup/cgroup.procs",
+        "/dev/shm/file",
+      ] {
+        check(&perms, path, Read, false);
+        check(&perms, path, ReadNoFollow, false);
+        check(&perms, path, Write, false);
+      }
+      check(&perms, "/proc/self/cwd", ReadLink, false);
+      check(&perms, "/proc/pressure/cpu", Read, true);
+    }
+
+    let perms = create(
+      Some(svec!["/", "/proc", "/sys", "/dev/shm"]),
+      Some(svec![
+        "/proc",
+        "/proc/self",
+        "/sys",
+        "/sys/fs/cgroup",
+        "/dev/shm"
+      ]),
+      None,
+    );
+    for path in [
+      "/proc",
+      "/proc/1/status",
+      "/proc/self/fd",
+      "/proc/net/dev",
+      "/sys/fs/cgroup/cgroup.procs",
+      "/dev/shm/file",
+    ] {
+      check(&perms, path, Read, true);
+      check(&perms, path, ReadNoFollow, true);
+    }
+    for path in [
+      "/proc/self/oom_score_adj",
+      "/sys/fs/cgroup/cgroup.procs",
+      "/dev/shm/file",
+    ] {
+      check(&perms, path, Write, true);
+      check(&perms, path, WriteNoFollow, true);
+      check(&perms, path, ReadWrite, true);
+    }
+    for path in [
+      "/proc/sys/kernel/core_pattern",
+      "/proc/sysrq-trigger",
+      "/sys/power/state",
+    ] {
+      check(&perms, path, Write, false);
+      check(&perms, path, ReadWrite, false);
+    }
+    for path in [
+      "/proc/self/mem",
+      "/proc/self/task/1/mem",
+      "/proc/self/root",
+      "/proc/self/root/etc/shadow",
+      "/proc/self/cwd/file",
+      "/proc/self/exe",
+      "/proc/self/fd/0",
+      "/proc/self/map_files/1-2",
+    ] {
+      for kind in [Read, ReadNoFollow, Write, WriteNoFollow, ReadWrite] {
+        check(&perms, path, kind, false);
+      }
+    }
+    for path in [
+      "/proc/self/root",
+      "/proc/1/cwd",
+      "/proc/1/exe",
+      "/proc/1/fd/0",
+      "/proc/1/task/1/cwd",
+    ] {
+      check(&perms, path, ReadLink, true);
+    }
+    for path in [
+      "/proc/self/root/etc/mtab",
+      "/proc/self/cwd/link",
+      "/proc/self/fd/3/link",
+      "/proc/self/root/proc/1/cwd",
+    ] {
+      check(&perms, path, ReadLink, false);
+    }
+    check(&perms, "/proc/kcore", Read, false);
+    check(&perms, "/dev/ptmx", Read, false);
+    check(&perms, "/proc/self/environ", Read, false);
+    check(&perms, "/proc/self/task/1/environ", ReadNoFollow, false);
+
+    let perms = create(
+      Some(svec!["/proc/self/mem", "/proc/self"]),
+      None,
+      Some(vec![]),
+    );
+    check(&perms, "/proc/self/environ", Read, true);
+    check(&perms, "/proc/self/mem", Read, false);
+    check(&perms, "/proc/1/status", Read, false);
+    check(&perms, "/proc/self/oom_score_adj", Write, false);
+  }
+
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn test_special_files_are_not_listable_at_runtime() {
+    set_prompter(Box::new(TestPrompter));
+    let path = Path::new("/proc/self/status");
+    let create = |allow_read, prompt| {
+      let parser = TestPermissionDescriptorParser;
+      let perms = Permissions::from_options(
+        &parser,
+        &PermissionsOptions {
+          allow_read: Some(allow_read),
+          prompt,
+          ..Default::default()
+        },
+      )
+      .unwrap();
+      PermissionsContainer::new(Arc::new(parser), perms)
+    };
+    let child = |perms: &PermissionsContainer| {
+      perms
+        .create_child_permissions(ChildPermissionsArg {
+          read: ChildUnaryPermissionArg::GrantedList(svec!["/proc/self"]),
+          ..ChildPermissionsArg::none()
+        })
+        .unwrap()
+    };
+    let can_read = |perms: &PermissionsContainer| {
+      perms
+        .check_open(Cow::Borrowed(path), OpenAccessKind::Read, None)
+        .is_ok()
+    };
+
+    let perms = create(vec![], false);
+    assert_eq!(
+      perms.request_read(Some("/proc")).unwrap(),
+      PermissionState::Granted
+    );
+    assert!(!can_read(&perms));
+    assert!(!can_read(&child(&perms)));
+
+    let perms = create(svec!["/proc"], false);
+    assert!(can_read(&perms));
+    assert!(can_read(&child(&perms)));
+    perms.revoke_read(Some("/proc")).unwrap();
+    assert!(!can_read(&perms));
   }
 
   #[test]
