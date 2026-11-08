@@ -19,6 +19,7 @@ use deno_cache_dir::file_fetcher::FileOrRedirect;
 use deno_cache_dir::file_fetcher::HttpClient;
 use deno_cache_dir::file_fetcher::TooManyRedirectsError;
 use deno_cache_dir::file_fetcher::UnsupportedSchemeError;
+pub use deno_config::deno_json::NpmSources;
 use deno_error::JsError;
 use deno_error::JsErrorBox;
 use deno_graph::source::CacheInfo;
@@ -449,7 +450,7 @@ pub struct DenoGraphLoaderOptions {
   ///
   /// Generally we don't do this for performance reasons because we
   /// don't need to pre-analyze npm sources for https specifiers.
-  pub include_npm_sources: bool,
+  pub include_npm_sources: NpmSources,
   pub permissions: Option<PermissionsContainer>,
   /// Uses `check_open` with this API name for dynamic local-file loads.
   pub file_permission_api_name: Option<&'static str>,
@@ -482,7 +483,7 @@ pub struct DenoGraphLoader<
   file_permission_api_name: Option<&'static str>,
   sys: TSys,
   cache_info_enabled: bool,
-  include_npm_sources: bool,
+  include_npm_sources: NpmSources,
   reporter: Option<GraphLoaderReporterRc>,
 }
 
@@ -710,7 +711,12 @@ impl<
         &self.sys, specifier,
       );
       if self.in_npm_pkg_checker.in_npm_package(&specifier) {
-        if self.include_npm_sources {
+        if self.include_npm_sources.includes(
+          self
+            .in_npm_pkg_checker
+            .npm_package_name(&specifier)
+            .as_deref(),
+        ) {
           // use the canonical specifier for npm packages
           Cow::Owned(specifier)
         } else {
@@ -782,7 +788,8 @@ impl<
   }
 }
 
-#[async_trait::async_trait(?Send)]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 trait LoadOrCacheStrategy {
   type Response;
 
@@ -804,7 +811,8 @@ struct LoadStrategy<
   reporter: Option<GraphLoaderReporterRc>,
 }
 
-#[async_trait::async_trait(?Send)]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 impl<TBlobStore: BlobStore, TSys: DenoGraphLoaderSys, THttpClient: HttpClient>
   LoadOrCacheStrategy for LoadStrategy<TBlobStore, TSys, THttpClient>
 {
@@ -860,7 +868,8 @@ struct CacheStrategy<
   file_fetcher: PermissionedFileFetcherRc<TBlobStore, TSys, THttpClient>,
 }
 
-#[async_trait::async_trait(?Send)]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 impl<TBlobStore: BlobStore, TSys: DenoGraphLoaderSys, THttpClient: HttpClient>
   LoadOrCacheStrategy for CacheStrategy<TBlobStore, TSys, THttpClient>
 {
@@ -924,7 +933,7 @@ mod test {
   #[derive(Debug)]
   struct TestHttpClient;
 
-  #[async_trait::async_trait(?Send)]
+  #[async_trait::async_trait]
   impl deno_cache_dir::file_fetcher::HttpClient for TestHttpClient {
     async fn send_no_follow(
       &self,
@@ -976,7 +985,7 @@ mod test {
         permissions: None,
         file_permission_api_name: None,
         reporter: None,
-        include_npm_sources: false,
+        include_npm_sources: NpmSources::None,
       },
     )
   }

@@ -204,7 +204,7 @@ fn process_node_types(out_dir: &Path) {
     let relative = path.strip_prefix(&dts_dir).unwrap();
     let relative_str = relative.to_string_lossy().replace('\\', "/");
     generated.push_str(&format!(
-      "      maybe_compressed_static_asset!(\"{}\", false),\n",
+      "      maybe_compressed_lib!(\"{}\"),\n",
       relative_str
     ));
   }
@@ -248,23 +248,9 @@ fn compress_source(out_dir: &Path, file: &str) {
   file.write_all(&compressed).unwrap();
 }
 
-fn compress_sources(out_dir: &Path) {
-  compress_decls(out_dir);
-
-  let ext_sources = [
-    "./tsc/99_main_compiler.js",
-    "./tsc/97_ts_host.js",
-    "./tsc/98_lsp.js",
-    "./tsc/00_typescript.js",
-  ];
-  for ext_source in ext_sources {
-    compress_source(out_dir, ext_source);
-  }
-}
-
 /// Read the pinned `laufey` capi crate version from the workspace Cargo.lock and
 /// expose it as the `LAUFEY_VERSION` rustc env var. Desktop backend downloads are
-/// resolved against `github.com/littledivy/laufey/releases/tag/v{LAUFEY_VERSION}`, so
+/// resolved against `github.com/are-we-dodo-yet/laufey/releases/tag/v{LAUFEY_VERSION}`, so
 /// tying this to Cargo.lock keeps a single source of truth.
 ///
 /// Also asserts that `cli/laufey_sums.lock` (the trust anchor for those downloads)
@@ -570,7 +556,7 @@ fn main() {
   emit_dts_rerun_if_changed();
 
   if !cfg!(debug_assertions) && std::env::var("CARGO_FEATURE_HMR").is_err() {
-    compress_sources(&out_dir);
+    compress_decls(&out_dir);
   }
 
   if let Ok(c) = env::var("DENO_CANARY") {

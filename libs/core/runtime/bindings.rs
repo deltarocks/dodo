@@ -48,6 +48,7 @@ pub(crate) fn create_external_references(
   sources: &[v8::OneByteConst],
   ops_in_snapshot: usize,
   sources_in_snapshot: usize,
+  trailing_references: &[v8::ExternalReference],
 ) -> Vec<v8::ExternalReference> {
   // Overallocate a bit, it's better than having to resize the vector.
   let mut references = Vec::with_capacity(
@@ -57,6 +58,7 @@ pub(crate) fn create_external_references(
       + additional_references.len()
       + sources.len()
       + 18 // for callsite_fns
+      + trailing_references.len()
       + 1, // nullptr
   );
 
@@ -172,6 +174,8 @@ pub(crate) fn create_external_references(
   references.push(v8::ExternalReference {
     function: callsite_fns::to_string.map_fn_to(),
   });
+
+  references.extend_from_slice(trailing_references);
 
   // null terminate so rusty_v8 doesn't have to make a copy.
   references.push(v8::ExternalReference {
@@ -418,22 +422,27 @@ fn name_key<'s, 'i>(
 }
 
 /// Set up JavaScript bindings for ops.
-pub(crate) fn initialize_deno_core_ops_bindings<'s, 'i>(
+pub(crate) fn deno_core_obj_from_global<'s, 'i>(
   scope: &mut v8::PinScope<'s, 'i>,
   context: v8::Local<'s, v8::Context>,
+) -> v8::Local<'s, v8::Object> {
+  let global = context.global(scope);
+  let deno_obj = get(scope, global, DENO, "Deno");
+  get(scope, deno_obj, CORE, "Deno.core")
+}
+
+pub(crate) fn initialize_deno_core_ops_bindings<'s, 'i>(
+  scope: &mut v8::PinScope<'s, 'i>,
+  deno_core_obj: v8::Local<'s, v8::Object>,
   op_ctxs: &[OpCtx],
   op_method_decls: &[OpMethodDecl],
   methods_ctx_offset: usize,
   fn_template_store: &mut FunctionTemplateData,
   will_snapshot: bool,
 ) {
-  let global = context.global(scope);
-
   // Set up JavaScript bindings for the defined op - this will insert proper
   // `v8::Function` into `Deno.core.ops` object. For async ops, there a bit
   // more machinery involved, see comment below.
-  let deno_obj = get(scope, global, DENO, "Deno");
-  let deno_core_obj = get(scope, deno_obj, CORE, "Deno.core");
   let deno_core_ops_obj: v8::Local<v8::Object> =
     get(scope, deno_core_obj, OPS, "Deno.core.ops");
 
@@ -728,11 +737,8 @@ pub(crate) fn upgrade_snapshotted_ops_with_fast_calls<'s, 'i>(
 /// stashes the result (`ContextState::deferred_fast_ops`) for later use.
 pub(crate) fn snapshotted_fast_op_refs<'s, 'i>(
   scope: &mut v8::PinScope<'s, 'i>,
-  context: v8::Local<'s, v8::Context>,
+  deno_core_obj: v8::Local<'s, v8::Object>,
 ) -> (v8::Local<'s, v8::Object>, v8::Local<'s, v8::Function>) {
-  let global = context.global(scope);
-  let deno_obj = get(scope, global, DENO, "Deno");
-  let deno_core_obj = get(scope, deno_obj, CORE, "Deno.core");
   let deno_core_ops_obj: v8::Local<v8::Object> =
     get(scope, deno_core_obj, OPS, "Deno.core.ops");
   let set_up_async_stub_fn: v8::Local<v8::Function> = get(
@@ -1451,8 +1457,24 @@ pub extern "C" fn host_initialize_import_meta_object_callback(
   let main_val = v8::Boolean::new(scope, main);
   meta.create_data_property(scope, main_key.into(), main_val.into());
 
+  if let Some(snapshot_meta) = state.snapshot_meta.borrow().as_ref() {
+    let snapshot_key = SNAPSHOT.v8_string(scope).unwrap();
+    let snapshot_val = v8::Local::new(scope, snapshot_meta.clone());
+    meta.create_data_property(scope, snapshot_key.into(), snapshot_val.into());
+  }
+
   // Add special method that allows Wasm module to instantiate themselves.
-  if module_type == ModuleType::Wasm {
+  if module_type == ModuleType::Wasm
+    && let Some(wasm_bytes) = module_map.take_wasm_snapshot_bytes(&name)
+  {
+    let wasm_bytes_key = WASM_BYTES.v8_string(scope).unwrap();
+    let wasm_bytes_val = v8::Local::new(scope, wasm_bytes);
+    meta.create_data_property(
+      scope,
+      wasm_bytes_key.into(),
+      wasm_bytes_val.into(),
+    );
+  } else if module_type == ModuleType::Wasm {
     let wasm_instance_key = WASM_INSTANCE.v8_string(scope).unwrap();
     match state.wasm_instance_fn.borrow().as_ref() {
       Some(f) => {
@@ -1501,6 +1523,23 @@ pub extern "C" fn host_initialize_import_meta_object_callback(
   meta.set(scope, resolve_key.into(), val.into());
 
   maybe_add_import_meta_filename_dirname(scope, meta, &name);
+
+  if module_map.hmr_is_enabled()
+    && name.starts_with("file:")
+    && !name.contains("/node_modules/")
+    && let Some(create_hot) = state.hmr_create_hot_context_fn.borrow().clone()
+  {
+    let create_hot = v8::Local::new(scope, create_hot);
+    let is_current = module_map.hmr_is_current(&name, &module_global);
+    let is_current = v8::Boolean::new(scope, is_current);
+    let undefined = v8::undefined(scope).into();
+    if let Some(hot) =
+      create_hot.call(scope, undefined, &[url_val.into(), is_current.into()])
+    {
+      let hot_key = HOT.v8_string(scope).unwrap();
+      meta.create_data_property(scope, hot_key.into(), hot);
+    }
+  }
 
   if name.starts_with("ext:")
     && let Some(proto) = state.ext_import_meta_proto.borrow().clone()
