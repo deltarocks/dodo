@@ -2,10 +2,10 @@
   "nodes": {
     "crane": {
       "locked": {
-        "lastModified": 1794962885,
+        "lastModified": 1796168165,
         "owner": "ipetkov",
         "repo": "crane",
-        "rev": "95e62def851e9d650f0eab63cb4f59a3306e20bd",
+        "rev": "5b11710bb76ad7a97764dc630775a89d34d8c019",
         "type": "github"
       },
       "original": {
@@ -21,10 +21,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1793576659,
+        "lastModified": 1796169493,
         "owner": "hercules-ci",
         "repo": "flake-parts",
-        "rev": "ea2630b7470978622c7689a1ff75d2b389175399",
+        "rev": "63bf28d1422cb81de4e64a29cb4c7b92ca5d97fc",
         "type": "github"
       },
       "original": {
@@ -49,25 +49,25 @@
         ]
       },
       "locked": {
-        "lastModified": 1796885309,
+        "lastModified": 1796870877,
         "owner": "are-we-dodo-yet",
         "repo": "laufey",
-        "rev": "3e9714b241a290bbab1108e8b249e2d7b009416c",
+        "rev": "b048943be43315d8f558219bc34c7588b5fb7b40",
         "type": "github"
       },
       "original": {
         "owner": "are-we-dodo-yet",
+        "ref": "deltarocks",
         "repo": "laufey",
-        "rev": "3e9714b241a290bbab1108e8b249e2d7b009416c",
         "type": "github"
       }
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1794537146,
+        "lastModified": 1796541329,
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "d5cc6833999746cffdfe0598f7bc801a57b887a9",
+        "rev": "f13cc2263db2091fb4650f8029eb334455cbde33",
         "type": "github"
       },
       "original": {
@@ -93,10 +93,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1794911270,
+        "lastModified": 1796826847,
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "49f68bf7cd35f3ef31fca584a22cf3d4e13f6fec",
+        "rev": "0e754f122e4ba67a11066ca5e6c469e421a083cc",
         "type": "github"
       },
       "original": {

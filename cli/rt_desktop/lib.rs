@@ -44,7 +44,7 @@ use denort::run::RunOptions;
 /// makes the failure mode obvious instead of "the desktop app silently won't
 /// launch".
 const _: () = assert!(
-  laufey::LAUFEY_API_VERSION == 35,
+  laufey::LAUFEY_API_VERSION == 36,
   "LAUFEY_API_VERSION mismatch: update this assert and the prebuilt backend release pin in cli/tools/desktop.rs when laufey bumps its API version",
 );
 
@@ -830,7 +830,7 @@ impl denort::desktop::DesktopApi for WefDesktopApi {
             notification_id: nid,
           }
         }
-        NotificationEvent::Closed => {
+        NotificationEvent::Closed(_) => {
           deno_runtime::ops::desktop::DesktopEvent::NotificationClose {
             notification_id: nid,
           }
@@ -842,8 +842,13 @@ impl denort::desktop::DesktopApi for WefDesktopApi {
             notification_id: nid,
           }
         }
+        NotificationEvent::Error(_) => {
+          deno_runtime::ops::desktop::DesktopEvent::NotificationError {
+            notification_id: nid,
+          }
+        }
       };
-      let is_terminal = matches!(event, laufey::NotificationEvent::Closed);
+      let is_terminal = matches!(event, laufey::NotificationEvent::Closed(_));
       let _ = tx.try_send(desktop_event);
       if is_terminal {
         notifications.lock().unwrap().remove(&nid);
