@@ -627,12 +627,15 @@ fn add_paths_to_watcher(
     if !path.is_dir()
       && let Some(parent) = path.parent()
     {
-      {
+      let parent_watched_recursively = {
         let mut watched = watcher.watched.lock();
         watched.files.insert(path.clone());
         watched.files.extend(canonicalized);
+        watched.dirs.iter().any(|dir| parent.starts_with(dir))
+      };
+      if !parent_watched_recursively {
+        let _ = watcher.watcher.watch(parent, RecursiveMode::NonRecursive);
       }
-      let _ = watcher.watcher.watch(parent, RecursiveMode::NonRecursive);
     } else {
       {
         let mut watched = watcher.watched.lock();
