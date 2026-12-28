@@ -13,6 +13,14 @@
     },
     "env_arg_same_value": {
       "args": "run --allow-run=deno env_arg_same_value.ts",
+      "output": "inherited.out"
+    },
+    "env_arg_different_value": {
+      "args": "run --allow-run=deno env_arg_different_value.ts",
+      "output": "changed.out"
+    },
+    "env_arg_after_set": {
+      "args": "run --allow-run=deno --allow-env env_arg_after_set.ts",
       "output": "changed.out"
     }
   }
