@@ -1,0 +1,36 @@
+{
+  "tests": {
+    "listed": {
+      "if": "linux",
+      "args": "run --allow-read=/,/proc,/sys/fs/cgroup,/dev/shm --allow-write=/proc/self,/sys/fs/cgroup,/dev/shm main.ts",
+      "output": "listed.out"
+    },
+    "global": {
+      "if": "linux",
+      "args": "run --allow-read --allow-write main.ts",
+      "output": "unlisted.out"
+    },
+    "environ": {
+      "if": "linux",
+      "args": "run --allow-read=/proc --allow-env environ.ts",
+      "output": "true\n"
+    },
+    "symlink": {
+      "if": "linux",
+      "steps": [
+        {
+          "args": "run -A symlink.ts create",
+          "output": ""
+        },
+        {
+          "args": "run --allow-read=/dev/shm symlink.ts read",
+          "output": "symlink.out"
+        },
+        {
+          "args": "run -A symlink.ts remove",
+          "output": ""
+        }
+      ]
+    }
+  }
+}

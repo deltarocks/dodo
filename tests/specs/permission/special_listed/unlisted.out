@@ -1,0 +1,27 @@
+status NotCapable
+net NotCapable
+readDir NotCapable
+pid status NotCapable
+pid net NotCapable
+pid stat NotCapable
+readlink exe NotCapable
+readlink cwd NotCapable
+readlink root NotCapable
+readlink fd NotCapable
+oom_score_adj NotCapable
+shm write NotCapable
+shm read NotCapable
+shm remove NotFound
+cgroup read NotCapable
+cgroup write NotCapable
+cgroup stat NotCapable
+cgroup remove NotFound
+environ NotCapable
+mem read NotCapable
+mem write NotCapable
+root NotCapable
+cwd NotCapable
+exe NotCapable
+fd NotCapable
+readlink through root NotCapable
+sysctl NotCapable
