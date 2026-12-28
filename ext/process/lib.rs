@@ -2023,6 +2023,20 @@ enum SignalArg {
   Int(i32),
 }
 
+pub fn is_own_child_process(state: &OpState, pid: i32) -> bool {
+  let pid = if cfg!(unix) {
+    pid.unsigned_abs()
+  } else {
+    pid as u32
+  };
+  state.resource_table.names().any(|(rid, _)| {
+    state
+      .resource_table
+      .get::<ChildResource>(rid)
+      .is_ok_and(|child| child.pid == pid)
+  })
+}
+
 #[op2(stack_trace)]
 fn op_spawn_kill(
   state: &mut OpState,
@@ -2396,7 +2410,7 @@ mod deprecated {
     #[serde] signal: SignalArg,
     #[string] api_name: String,
   ) -> Result<(), ProcessError> {
-    if pid != std::process::id() as i32 {
+    if pid != std::process::id() as i32 && !is_own_child_process(state, pid) {
       state
         .borrow_mut::<PermissionsContainer>()
         .check_run_all(&api_name)?;

@@ -5232,7 +5232,8 @@ declare namespace Deno {
    *
    * As a special case, a signal of 0 can be used to test for the existence of a process.
    *
-   * Requires `allow-run` permission.
+   * Requires `allow-run` permission, unless `pid` is the current process, a
+   * running child spawned by it, or the process group led by such a child.
    *
    * @tags allow-run
    * @category Subprocess

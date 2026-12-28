@@ -791,6 +791,48 @@ Deno.test(
 );
 
 Deno.test(
+  {
+    ignore: Deno.build.os === "windows",
+    permissions: { run: ["sleep"] },
+  },
+  async function commandKillOwnChildWithRunList() {
+    const child = new Deno.Command("sleep", { args: ["60"] }).spawn();
+    assert(child.pid > 1);
+    Deno.kill(child.pid, 0);
+    Deno.kill(child.pid, "SIGKILL");
+    assertEquals((await child.status).signal, "SIGKILL");
+    assertThrows(() => Deno.kill(child.pid, 0), Deno.errors.NotCapable);
+    assertThrows(() => Deno.kill(-child.pid, 0), Deno.errors.NotCapable);
+    assertThrows(() => Deno.kill(Deno.ppid, 0), Deno.errors.NotCapable);
+    assertThrows(() => Deno.kill(0, 0), Deno.errors.NotCapable);
+    assertThrows(() => Deno.kill(-1, 0), Deno.errors.NotCapable);
+  },
+);
+
+Deno.test(
+  {
+    ignore: Deno.build.os === "windows",
+    permissions: { run: ["sh"] },
+  },
+  async function commandKillOwnProcessGroupWithRunList() {
+    const child = new Deno.Command("sh", {
+      args: ["-c", "sleep 60 & echo ready; wait"],
+      detached: true,
+      stdout: "piped",
+    }).spawn();
+    assert(child.pid > 1);
+    const reader = child.stdout.getReader();
+    assertEquals(
+      new TextDecoder().decode((await reader.read()).value),
+      "ready\n",
+    );
+    Deno.kill(-child.pid, "SIGKILL");
+    assertEquals((await reader.read()).done, true);
+    assertEquals((await child.status).signal, "SIGKILL");
+  },
+);
+
+Deno.test(
   { permissions: { run: true, read: true } },
   function commandSyncEnv() {
     const { stdout } = new Deno.Command(Deno.execPath(), {

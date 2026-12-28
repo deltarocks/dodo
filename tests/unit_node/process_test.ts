@@ -329,6 +329,18 @@ Deno.test(
   },
 );
 
+Deno.test(
+  { ignore: Deno.build.os === "windows", permissions: { run: ["sleep"] } },
+  async function processKillOwnChildWithRunList() {
+    const p = new Deno.Command("sleep", { args: ["60"] }).spawn();
+    assert(p.pid > 1);
+    assertEquals(process.kill(p.pid, 0), true);
+    process.kill(p.pid);
+    assertEquals((await p.status).signal, "SIGTERM");
+    assertThrows(() => process.kill(process.ppid, 0), Deno.errors.NotCapable);
+  },
+);
+
 Deno.test({
   name: "process.off signal",
   ignore: Deno.build.os == "windows",
