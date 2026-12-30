@@ -311,6 +311,14 @@
           }
           // lib.optionalAttrs isLinux { inherit laufeyCef; };
 
+          checks = lib.optionalAttrs isLinux {
+            desktop-outliving-child = pkgs.runCommand "desktop-outliving-child" { } ''
+              export HOME=$TMPDIR DENO_DIR=$TMPDIR/deno
+              ${lib.getExe deno-desktop} run -A --no-config ${./tests/desktop/outliving_child}/check.ts
+              touch $out
+            '';
+          };
+
           apps.nix-update-rusty-v8 = {
             type = "app";
             program = toString (

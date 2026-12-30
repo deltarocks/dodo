@@ -1237,6 +1237,7 @@ laufey::main!(|| {
   denort::init_logging(None, None);
 
   deno_runtime::deno_permissions::mark_standalone();
+  deno_runtime::deno_process::close_unpassed_fds_in_children();
 
   rustls::crypto::aws_lc_rs::default_provider()
     .install_default()

@@ -73,6 +73,33 @@ pub const UNSTABLE_FEATURE_NAME: &str = "process";
 #[cfg(unix)]
 use deno_io::DENO_EXTRA_STDIO_FDS_ENV_VAR;
 
+static CLOSE_UNPASSED_FDS: AtomicBool = AtomicBool::new(false);
+
+pub fn close_unpassed_fds_in_children() {
+  CLOSE_UNPASSED_FDS.store(true, Ordering::Relaxed);
+}
+
+#[cfg(target_os = "linux")]
+fn mark_unpassed_fds_cloexec(
+  passed: Option<libc::c_int>,
+) -> std::io::Result<()> {
+  // SAFETY: both syscalls are async-signal-safe and take no pointers.
+  unsafe {
+    libc::syscall(
+      libc::SYS_close_range,
+      3 as libc::c_uint,
+      libc::c_uint::MAX,
+      libc::CLOSE_RANGE_CLOEXEC,
+    );
+    if let Some(fd) = passed
+      && libc::fcntl(fd, libc::F_SETFD, 0) < 0
+    {
+      return Err(std::io::Error::last_os_error());
+    }
+  }
+  Ok(())
+}
+
 #[cfg(unix)]
 fn clear_nonblocking(fd: i32) -> std::io::Result<()> {
   // SAFETY: fcntl is called with a valid file descriptor supplied by the
@@ -903,8 +930,18 @@ fn create_command(
 
     let detached = args.detached;
     let should_clear_groups = should_clear_supplementary_groups(uid, gid);
-    if detached || !fds_to_dup.is_empty() || should_clear_groups {
+    let close_unpassed_fds =
+      cfg!(target_os = "linux") && CLOSE_UNPASSED_FDS.load(Ordering::Relaxed);
+    if detached
+      || !fds_to_dup.is_empty()
+      || should_clear_groups
+      || close_unpassed_fds
+    {
       command.pre_exec(move || {
+        #[cfg(target_os = "linux")]
+        if close_unpassed_fds {
+          mark_unpassed_fds_cloexec(maybe_npm_process_state)?;
+        }
         if should_clear_groups {
           // Keep the identity change in one checked sequence. Command::uid
           // clears groups itself, but does not report every failure.
@@ -2178,6 +2215,14 @@ mod deprecated {
       value => value.as_stdio()?,
     });
 
+    #[cfg(target_os = "linux")]
+    if CLOSE_UNPASSED_FDS.load(Ordering::Relaxed) {
+      // SAFETY: mark_unpassed_fds_cloexec is async-signal-safe.
+      unsafe {
+        c.pre_exec(|| mark_unpassed_fds_cloexec(None));
+      }
+    }
+
     // We want to kill child when it's closed
     c.kill_on_drop(true);
 
@@ -2462,6 +2507,38 @@ mod tests {
       Some(current_uid),
       Some(current_gid.wrapping_add(1))
     ));
+  }
+
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn child_keeps_only_passed_fds() {
+    use std::os::unix::process::CommandExt;
+
+    fn inheritable_fd() -> libc::c_int {
+      // SAFETY: fcntl is called with a standard descriptor and an integer.
+      let fd = unsafe { libc::fcntl(0, libc::F_DUPFD, 100) };
+      assert!(fd >= 100);
+      fd
+    }
+
+    let passed = inheritable_fd();
+    let unpassed = inheritable_fd();
+    let mut command = std::process::Command::new("ls");
+    command.arg("/proc/self/fd");
+    // SAFETY: mark_unpassed_fds_cloexec is async-signal-safe.
+    unsafe {
+      command.pre_exec(move || super::mark_unpassed_fds_cloexec(Some(passed)));
+    }
+    let output = command.output().unwrap();
+    // SAFETY: both descriptors were opened above and are closed once.
+    unsafe {
+      libc::close(passed);
+      libc::close(unpassed);
+    }
+    let output = String::from_utf8(output.stdout).unwrap();
+    let fds = output.lines().collect::<Vec<_>>();
+    assert!(fds.contains(&passed.to_string().as_str()), "{fds:?}");
+    assert!(!fds.contains(&unpassed.to_string().as_str()), "{fds:?}");
   }
 
   #[test]
