@@ -1834,6 +1834,8 @@ async fn package_windows_app_dir(
 ///   libcef.so, ...      (CEF support files, if any)
 ///   AppName.so          (compiled Deno runtime + user code)
 ///   AppIcon.png         (optional)
+///   <identifier>.desktop
+///   <identifier>.png    (AppIcon.png under the name `Icon=` refers to)
 /// ```
 ///
 /// The backend binary is renamed to `AppName` so it auto-loads the co-located
@@ -1976,7 +1978,7 @@ async fn package_linux_app_dir(
        Type=Application\n\
        Name={app_name}\n\
        Exec={app_name}\n\
-       Icon=AppIcon\n\
+       Icon={desktop_id}\n\
        StartupWMClass={desktop_id}\n\
        Categories=Utility;\n",
     );
@@ -1984,6 +1986,10 @@ async fn package_linux_app_dir(
       app_dir.join(format!("{desktop_id}.desktop")),
       desktop_entry,
     )?;
+    let icon = app_dir.join("AppIcon.png");
+    if icon.exists() {
+      std::fs::copy(&icon, app_dir.join(format!("{desktop_id}.png")))?;
+    }
   }
 
   // Merge any deep-link schemes into the `.desktop` entry written above.
@@ -2552,7 +2558,7 @@ fn read_plist_string(path: &Path, key: &str) -> Option<String> {
 /// use digits) but we do reject empty segments and obvious shell
 /// metacharacters — the identifier ends up as a `codesign` argument and
 /// a path component of the helper bundles.
-pub(crate) fn windows_app_id(
+pub(crate) fn desktop_app_id(
   identifier: Option<&str>,
   app_name: &str,
 ) -> Option<String> {
@@ -4670,7 +4676,7 @@ fn create_windows_msi(
     })
     .map(|(_, f)| (f.key.clone(), f.component.clone()));
 
-  let app_id = windows_app_id(desktop_flags.identifier.as_deref(), &app_name);
+  let app_id = desktop_app_id(desktop_flags.identifier.as_deref(), &app_name);
   if shortcut_target.is_some() && app_id.is_none() {
     log::warn!(
       "the Start menu shortcut gets no AppUserModelID: the app identifier is not \
@@ -7978,19 +7984,19 @@ def456  other.zip
   }
 
   #[test]
-  fn windows_app_ids_follow_the_bundle_identifier() {
+  fn desktop_app_ids_follow_the_bundle_identifier() {
     assert_eq!(
-      windows_app_id(None, "My App").as_deref(),
+      desktop_app_id(None, "My App").as_deref(),
       Some("com.deno.desktop.my-app")
     );
     assert_eq!(
-      windows_app_id(Some("com.acme.notes"), "My App").as_deref(),
+      desktop_app_id(Some("com.acme.notes"), "My App").as_deref(),
       Some("com.acme.notes")
     );
-    assert_eq!(windows_app_id(Some("acme notes"), "x"), None);
-    assert_eq!(windows_app_id(None, "caf\u{e9}"), None);
+    assert_eq!(desktop_app_id(Some("acme notes"), "x"), None);
+    assert_eq!(desktop_app_id(None, "caf\u{e9}"), None);
     let long = format!("com.acme.{}", "a".repeat(120));
-    assert_eq!(windows_app_id(Some(&long), "x"), None);
+    assert_eq!(desktop_app_id(Some(&long), "x"), None);
   }
 
   // --- deep links ---

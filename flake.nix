@@ -322,6 +322,20 @@
               ${lib.getExe deno-desktop} run -A --no-config ${./tests/desktop/snapshot_node_state}/check.ts
               touch $out
             '';
+            desktop-app-identity =
+              pkgs.runCommand "desktop-app-identity"
+                {
+                  nativeBuildInputs = [
+                    pkgs.xvfb-run
+                    pkgs.xwininfo
+                    pkgs.sway-unwrapped
+                  ];
+                }
+                ''
+                  export HOME=$TMPDIR DENO_DIR=$TMPDIR/deno
+                  xvfb-run -a ${lib.getExe deno-desktop} run -A --no-config ${./tests/desktop/app_identity}/check.ts
+                  touch $out
+                '';
           };
 
           apps.nix-update-rusty-v8 = {

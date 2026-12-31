@@ -1284,9 +1284,9 @@ laufey::main!(|| {
       return;
     }
   };
-  if cfg!(target_os = "windows")
-    && let Some(app_id) = data.metadata.app_id.as_deref()
-    && env::var_os("LAUFEY_APP_ID").is_none()
+  if let Some(app_id) = data.metadata.app_id.as_deref()
+    && (cfg!(target_os = "linux")
+      || cfg!(target_os = "windows") && env::var_os("LAUFEY_APP_ID").is_none())
   {
     // SAFETY: single-threaded at this point, like DENO_SERVE_ADDRESS above.
     unsafe { env::set_var("LAUFEY_APP_ID", app_id) };

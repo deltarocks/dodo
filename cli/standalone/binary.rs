@@ -1175,7 +1175,7 @@ impl<'a> DenoCompileBinaryWriter<'a> {
           .ok()
           .and_then(|config| config.app.as_ref()?.identifier.clone())
       });
-      crate::tools::desktop::windows_app_id(identifier.as_deref(), &app_name)
+      crate::tools::desktop::desktop_app_id(identifier.as_deref(), &app_name)
     } else {
       None
     };
