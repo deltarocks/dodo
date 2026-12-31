@@ -317,6 +317,11 @@
               ${lib.getExe deno-desktop} run -A --no-config ${./tests/desktop/outliving_child}/check.ts
               touch $out
             '';
+            desktop-snapshot-node-state = pkgs.runCommand "desktop-snapshot-node-state" { } ''
+              export HOME=$TMPDIR DENO_DIR=$TMPDIR/deno
+              ${lib.getExe deno-desktop} run -A --no-config ${./tests/desktop/snapshot_node_state}/check.ts
+              touch $out
+            '';
           };
 
           apps.nix-update-rusty-v8 = {

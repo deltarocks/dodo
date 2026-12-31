@@ -2129,6 +2129,9 @@ function internalCmdName(msg) {
 }
 
 let hasSetBufferConstructor = false;
+core.addSnapshotHooks(undefined, () => {
+  hasSetBufferConstructor = false;
+});
 
 const IPC_HANDLE_NET_SOCKET = "net.Socket";
 const IPC_HANDLE_NET_SERVER = "net.Server";

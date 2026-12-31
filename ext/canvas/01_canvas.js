@@ -10,5 +10,6 @@ import {
 const { Blob } = core.loadExtScript("ext:deno_web/09_file.js");
 
 op_init_canvas(Blob);
+core.addSnapshotHooks(undefined, () => op_init_canvas(Blob));
 
 export { ImageBitmapRenderingContext, OffscreenCanvas };

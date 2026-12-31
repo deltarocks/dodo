@@ -5452,6 +5452,10 @@ function initCallbacks() {
   _init = true;
 }
 
+core.addSnapshotHooks(undefined, () => {
+  _init = false;
+});
+
 // Setting IDs as used on the wire (RFC 7540 Section 6.5.2)
 const SETTING_ID_HEADER_TABLE_SIZE = 0x1;
 const SETTING_ID_ENABLE_PUSH = 0x2;

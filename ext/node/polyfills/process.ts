@@ -1827,6 +1827,13 @@ function mainModuleArgv(
   return join(Deno.cwd(), "$deno$node.mjs");
 }
 
+function registerStreamBaseState() {
+  const { streamBaseState } = core.loadExtScript(
+    "ext:deno_node/internal_binding/stream_wrap.ts",
+  );
+  op_stream_base_register_state(streamBaseState);
+}
+
 // Should be called only once, in `runtime/js/99_main.js` when the runtime is
 // bootstrapped.
 internals.__bootstrapNodeProcess = function (
@@ -1852,10 +1859,7 @@ internals.__bootstrapNodeProcess = function (
     // panics ("StreamBaseState is not present") if a net handle is used before
     // it. It is self-contained (no node:module), so run it here as part of the
     // process bootstrap that node:process triggers on first node:* use.
-    const { streamBaseState } = core.loadExtScript(
-      "ext:deno_node/internal_binding/stream_wrap.ts",
-    );
-    op_stream_base_register_state(streamBaseState);
+    registerStreamBaseState();
     argv0 = argv0Val || "";
     argv[0] = Deno.execPath();
     argv[1] = mainModuleArgv();
@@ -2084,6 +2088,7 @@ core.addSnapshotHooks(
     if (!internals.__nodeProcessBootstrapped) {
       return;
     }
+    registerStreamBaseState();
     argv0 = args.argv0 || "";
     execPath = args.execPath;
     argv.length = 2;

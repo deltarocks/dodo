@@ -158,6 +158,18 @@
         "output": "45 4 string true\n"
       }]
     },
+    "node_state": {
+      "steps": [{
+        "if": "unix",
+        "args": "compile -A --snapshot --output app node_state.ts",
+        "output": "[WILDCARD]"
+      }, {
+        "if": "unix",
+        "commandName": "./app",
+        "args": [],
+        "output": "ipc 0\nhttp2 hello\ncanvas image/png\n"
+      }]
+    },
     "cross_target": {
       "args": "compile -A --snapshot --target x86_64-pc-windows-msvc --output app main.ts",
       "output": "cross_target.out",
