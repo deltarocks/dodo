@@ -220,6 +220,93 @@
             artifact = "lib/${libdenortName}";
           };
 
+          android = inputs'.laufey.legacyPackages.android or null;
+          rustyV8Android =
+            triple: simulate:
+            pkgs.callPackage ./nix/rusty-v8-android.nix {
+              inherit triple simulate;
+              inherit (android) ndkRoot minSdk;
+              inherit (pkgs.rustc) llvmPackages;
+              rustToolchain = rust.override { targets = [ triple ]; };
+            };
+          libdenortAndroid =
+            abi: triple:
+            let
+              lower = builtins.replaceStrings [ "-" ] [ "_" ] triple;
+              ndkBin = "${android.ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin";
+              clang = "${ndkBin}/${triple}${toString android.minSdk}-clang";
+              args =
+                commonArgs
+                // android.cargoTargetEnv
+                // {
+                  cargoVendorDir = craneLibAndroid.vendorCargoDeps {
+                    inherit (commonArgs) src outputHashes;
+                    overrideVendorCargoPackage =
+                      p: drv:
+                      # https://github.com/OpenByteDev/dlopen2/pull/29
+                      if p.name == "dlopen2" then
+                        drv.overrideAttrs {
+                          postPatch = ''
+                            substituteInPlace src/raw/unix.rs --replace-fail \
+                              'once_cell::sync::Lazy' 'std::sync::LazyLock as Lazy'
+                          '';
+                        }
+                      else if p.name == "v8" then
+                        drv.overrideAttrs {
+                          postPatch = "cp ${rustyV8Android triple null}/src_binding_release_${triple}.rs gen/";
+                        }
+                      else
+                        drv;
+                  };
+                }
+                // {
+                  pname = "libdenort-${triple}";
+                  RUSTY_V8_ARCHIVE = pkgs.runCommand "rusty-v8-archives" { } ''
+                    mkdir $out
+                    ln -s ${snapshotV8} $out/librusty_v8_release_${rustTarget}.a.gz
+                    ln -s ${rustyV8Android triple null}/* $out/
+                  '';
+                  cargoExtraArgs = "--locked -p denort_desktop --target ${triple}";
+                  nativeBuildInputs = commonArgs.nativeBuildInputs ++ [ pkgs.rust-bindgen-unwrapped ];
+                  CLANG_PATH = bindgenClang;
+                  ANDROID_NDK_ROOT = android.ndkRoot;
+                  "CC_${lower}" = clang;
+                  "CXX_${lower}" = "${clang}++";
+                  "AR_${lower}" = "${ndkBin}/llvm-ar";
+                  "RANLIB_${lower}" = "${ndkBin}/llvm-ranlib";
+                };
+              snapshotV8 =
+                if lib.hasPrefix "aarch64" triple then
+                  "${rustyV8Android rustTarget "arm64"}/librusty_v8_release_${rustTarget}.a.gz"
+                else
+                  rustyV8;
+              bindgenClang = pkgs.writeShellScript "clang" ''
+                case " $* " in
+                  *" --target=x86_64-linux-android"* | *" --target=aarch64-linux-android"*) exec ${ndkBin}/clang "$@" ;;
+                  *) exec ${pkgs.llvmPackages_20.clang}/bin/clang "$@" ;;
+                esac
+              '';
+              craneLibAndroid = (crane.mkLib pkgs).overrideToolchain (rust.override { targets = [ triple ]; });
+            in
+            craneLibAndroid.buildPackage (
+              args
+              // {
+                cargoArtifacts = craneLibAndroid.buildDepsOnly (
+                  args // { buildPhaseCargoCommand = "cargoWithProfile build ${args.cargoExtraArgs}"; }
+                );
+                dontFixup = true;
+                outputs = [
+                  "out"
+                  "symbols"
+                ];
+                installPhaseCommand = ''
+                  install -Dm644 target/${triple}/release/libdenort.so $symbols/${abi}/libdenort.so
+                  install -Dm644 target/${triple}/release/libdenort.so $out/lib/${abi}/libdenort.so
+                  ${ndkBin}/llvm-strip --strip-unneeded $out/lib/${abi}/libdenort.so
+                '';
+              }
+            );
+
           wrapDeno =
             {
               pname,
@@ -311,7 +398,13 @@
               ;
             default = deno;
           }
-          // lib.optionalAttrs isLinux { inherit laufeyCef; };
+          // lib.optionalAttrs isLinux { inherit laufeyCef; }
+          // lib.optionalAttrs (android != null) {
+            rusty-v8-android-x86_64 = rustyV8Android "x86_64-linux-android" null;
+            rusty-v8-android-arm64 = rustyV8Android "aarch64-linux-android" null;
+            libdenort-android-x86_64 = libdenortAndroid "x86_64" "x86_64-linux-android";
+            libdenort-android-arm64 = libdenortAndroid "arm64-v8a" "aarch64-linux-android";
+          };
 
           checks = lib.optionalAttrs isLinux {
             desktop-outliving-child = pkgs.runCommand "desktop-outliving-child" { } ''
