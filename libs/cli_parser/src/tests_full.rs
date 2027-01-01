@@ -5130,6 +5130,23 @@ fn compile_target_aarch64_windows() {
 }
 
 #[test]
+fn desktop_target_android() {
+  for target in ["aarch64-linux-android", "x86_64-linux-android"] {
+    let r =
+      flags_from_vec(svec!["deno", "desktop", "--target", target, "main.ts"]);
+    let DenoSubcommand::Desktop(desktop) = r.unwrap().subcommand else {
+      panic!("expected desktop subcommand");
+    };
+    assert_eq!(desktop.target.as_deref(), Some(target));
+
+    assert!(
+      flags_from_vec(svec!["deno", "compile", "--target", target, "main.ts"])
+        .is_err()
+    );
+  }
+}
+
+#[test]
 fn desktop_backend_default() {
   let r = flags_from_vec(svec!["deno", "desktop", "main.tsx"]);
   let flags = r.unwrap();

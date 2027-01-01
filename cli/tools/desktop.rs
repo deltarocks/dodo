@@ -249,6 +249,7 @@ async fn compile_desktop(
   laufey_resolver: &LaufeyBackendResolver,
   deno_dir_root: &Path,
 ) -> Result<(), AnyError> {
+  validate_android_flags(&desktop_flags)?;
   // If the user asked for a `.dmg` (macOS) installer via `--output`, strip
   // the extension for the intermediate compile/bundle step and remember the
   // original so we can wrap the resulting .app in a DMG at the end.
@@ -1663,6 +1664,41 @@ fn reserve_app_dir(app_dir: &Path) -> Result<(), AnyError> {
 }
 
 /// Package a compiled desktop dylib into a platform-specific app bundle.
+fn is_android_target(target: Option<&str>) -> bool {
+  target.is_some_and(|target| target.contains("android"))
+}
+
+fn validate_android_flags(
+  desktop_flags: &DesktopFlags,
+) -> Result<(), AnyError> {
+  if !is_android_target(desktop_flags.target.as_deref()) {
+    return Ok(());
+  }
+  if desktop_flags.hmr {
+    bail!("--hmr is not supported for Android targets");
+  }
+  if desktop_flags.compress.is_some() {
+    bail!("--compress is not supported for Android targets");
+  }
+  if !desktop_flags.deep_links.is_empty() {
+    bail!(
+      "deep links are not supported for Android targets; declare them in the manifest of the APK"
+    );
+  }
+  if let Some(output) = &desktop_flags.output
+    && let Some(extension) = Path::new(output).extension()
+    && ["apk", "appimage", "deb", "dmg", "msi", "rpm"]
+      .iter()
+      .any(|unsupported| extension.eq_ignore_ascii_case(unsupported))
+  {
+    bail!(
+      "Android targets produce only the runtime library, not '{}'",
+      extension.to_string_lossy()
+    );
+  }
+  Ok(())
+}
+
 async fn package_desktop_app(
   dylib_path: &Path,
   desktop_flags: &DesktopFlags,
@@ -1670,6 +1706,9 @@ async fn package_desktop_app(
   laufey_resolver: &LaufeyBackendResolver,
 ) -> Result<PathBuf, AnyError> {
   let target = desktop_flags.target.as_deref();
+  if is_android_target(target) {
+    return Ok(dylib_path.to_path_buf());
+  }
   let is_darwin = match target {
     Some(target) => target.contains("darwin"),
     None => cfg!(target_os = "macos"),

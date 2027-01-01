@@ -17,7 +17,8 @@ fn main() {
 }
 
 fn print_cdylib_napi_linker_flags() {
-  let symbols_file_name = match std::env::consts::OS {
+  let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
+  let symbols_file_name = match target_os.as_str() {
     "android" | "freebsd" | "openbsd" => {
       "generated_symbol_exports_list_linux.def".to_string()
     }
@@ -34,18 +35,14 @@ fn print_cdylib_napi_linker_flags() {
 
   println!("cargo:rerun-if-changed={}", symbols_path.display());
 
-  #[cfg(target_os = "macos")]
-  println!(
-    "cargo:rustc-cdylib-link-arg=-Wl,-exported_symbols_list,{}",
-    symbols_path.display(),
-  );
+  if target_os == "macos" {
+    println!(
+      "cargo:rustc-cdylib-link-arg=-Wl,-exported_symbols_list,{}",
+      symbols_path.display(),
+    );
+  }
 
-  #[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "openbsd"
-  ))]
-  {
+  if ["linux", "android", "freebsd", "openbsd"].contains(&target_os.as_str()) {
     println!(
       "cargo:rustc-cdylib-link-arg=-Wl,--export-dynamic-symbol-list={}",
       symbols_path.display(),

@@ -140,6 +140,14 @@ pub fn npm_system_info(subcommand: &DenoSubcommand) -> NpmSystemInfo {
           os: "win32".into(),
           cpu: "x64".into(),
         },
+        "aarch64-linux-android" => NpmSystemInfo {
+          os: "android".into(),
+          cpu: "arm64".into(),
+        },
+        "x86_64-linux-android" => NpmSystemInfo {
+          os: "android".into(),
+          cpu: "x64".into(),
+        },
         value => {
           log::warn!(
             concat!(

@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use std::env;
 // Only used by the unix-only `apply_pending_update`; gated to avoid an unused
 // import on other platforms.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1060,7 +1060,7 @@ fn v8_to_laufey_value<'a>(
 /// Returns `true` if a rollback occurred (so we can dispatch an event in JS).
 // Only invoked from the unix `laufey::main!` startup path; gated to match its
 // sole call site so it isn't flagged as dead code on other platforms.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 #[allow(clippy::print_stderr, reason = "runs before logging is initialized")]
 fn apply_pending_update(dylib_path: &Path) -> bool {
   let ext = dylib_path.extension().unwrap_or_default().to_string_lossy();
@@ -1131,7 +1131,7 @@ fn apply_pending_update(dylib_path: &Path) -> bool {
 
 laufey::main!(|| {
   // Apply any pending update before anything else.
-  #[cfg(unix)]
+  #[cfg(all(unix, not(target_os = "android")))]
   #[allow(clippy::print_stderr, reason = "runs before logging is initialized")]
   let update_rolled_back = {
     match std::panic::catch_unwind(|| {
@@ -1150,7 +1150,7 @@ laufey::main!(|| {
       }
     }
   };
-  #[cfg(not(unix))]
+  #[cfg(any(not(unix), target_os = "android"))]
   let update_rolled_back = false;
 
   // Guard against re-entry: when a framework dev server (e.g. Next.js)
@@ -1840,7 +1840,7 @@ async fn run_desktop(
     };
 
   // Desktop extension: provides Deno.desktop.* APIs + auto-update
-  #[cfg(unix)]
+  #[cfg(all(unix, not(target_os = "android")))]
   let auto_update_state = laufey::runtime_path().map(|p| {
     denort::desktop::AutoUpdateState {
       dylib_path: p,
@@ -1848,7 +1848,7 @@ async fn run_desktop(
       rolled_back: update_rolled_back, // from laufey::main! startup check
     }
   });
-  #[cfg(not(unix))]
+  #[cfg(any(not(unix), target_os = "android"))]
   let auto_update_state: Option<denort::desktop::AutoUpdateState> = {
     // Auto-update rollback is only wired up on unix; consume the flag so the
     // parameter isn't flagged as unused on other platforms.
