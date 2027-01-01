@@ -48,17 +48,21 @@ const MAX_SAFE_JS_INTEGER: i64 = 9_007_199_254_740_991;
 
 const NUM_LIMITS: usize = 11;
 
+#[cfg(target_os = "macos")]
+const SQLITE_SYSTEM_PATH_ALIASES: &[(&str, &str)] =
+  &[("file:///var", "/var"), ("file:///tmp", "/tmp")];
+#[cfg(target_os = "android")]
+const SQLITE_SYSTEM_PATH_ALIASES: &[(&str, &str)] =
+  &[("file:///data/user/0", "/data/user/0")];
+
 fn resolve_sqlite_system_path_alias(path: &Path) -> PathBuf {
   // SQLITE_OPEN_NOFOLLOW rejects symlinks in every path component. macOS
   // exposes its temporary directories through root-owned aliases, so resolve
   // only those fixed system prefixes and leave every user-controlled path
   // component visible to SQLite.
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "android"))]
   if let Some(path) = path.to_str() {
-    for (uri_prefix, prefix) in [
-      ("file:///var", Path::new("/var")),
-      ("file:///tmp", Path::new("/tmp")),
-    ] {
+    for (uri_prefix, prefix) in SQLITE_SYSTEM_PATH_ALIASES {
       let Some(suffix) = path.strip_prefix(uri_prefix) else {
         continue;
       };
@@ -77,8 +81,8 @@ fn resolve_sqlite_system_path_alias(path: &Path) -> PathBuf {
       }
     }
   }
-  #[cfg(target_os = "macos")]
-  for prefix in [Path::new("/var"), Path::new("/tmp")] {
+  #[cfg(any(target_os = "macos", target_os = "android"))]
+  for (_, prefix) in SQLITE_SYSTEM_PATH_ALIASES {
     if let Ok(suffix) = path.strip_prefix(prefix) {
       #[allow(
         clippy::disallowed_methods,
