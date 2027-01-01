@@ -598,7 +598,7 @@ async fn compile_desktop(
     strip_sources: desktop_flags.strip_sources,
   };
   if compile_flags.snapshot {
-    super::compile::validate_snapshot_flags(&compile_flags)?;
+    super::compile::validate_snapshot_flags(&compile_flags, true)?;
   }
 
   let mut temp_flags = flags.clone();

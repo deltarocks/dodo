@@ -67,11 +67,13 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   cargoHash = "sha256-4yRNwS0fJuqlDEsrLb4aM35aGcez/n6+H4US5A6md18=";
 
-  patches = map (name: "${path}/pkgs/by-name/de/deno/rusty-v8/${name}") [
-    "librusty_v8_no_downloads.patch"
-    "gn_inputs_fix.patch"
-    "c_additional_outputs.patch"
-  ];
+  patches =
+    map (name: "${path}/pkgs/by-name/de/deno/rusty-v8/${name}") [
+      "librusty_v8_no_downloads.patch"
+      "gn_inputs_fix.patch"
+      "c_additional_outputs.patch"
+    ]
+    ++ lib.optional (simulate != null) ./v8-simulator-unwrap.patch;
 
   nativeBuildInputs = [
     python3

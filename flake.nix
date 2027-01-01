@@ -172,12 +172,14 @@
               pname,
               cargoExtraArgs,
               artifact,
+              v8Archive ? commonArgs.RUSTY_V8_ARCHIVE,
               meta ? { },
             }:
             let
               args = commonArgs // {
                 inherit pname;
                 cargoExtraArgs = "--locked ${cargoExtraArgs}";
+                RUSTY_V8_ARCHIVE = v8Archive;
               };
             in
             craneLib.buildPackage (
@@ -229,6 +231,7 @@
               inherit (pkgs.rustc) llvmPackages;
               rustToolchain = rust.override { targets = [ triple ]; };
             };
+          arm64SimulatingV8 = "${rustyV8Android rustTarget "arm64"}/librusty_v8_release_${rustTarget}.a.gz";
           libdenortAndroid =
             abi: triple:
             let
@@ -275,11 +278,7 @@
                   "AR_${lower}" = "${ndkBin}/llvm-ar";
                   "RANLIB_${lower}" = "${ndkBin}/llvm-ranlib";
                 };
-              snapshotV8 =
-                if lib.hasPrefix "aarch64" triple then
-                  "${rustyV8Android rustTarget "arm64"}/librusty_v8_release_${rustTarget}.a.gz"
-                else
-                  rustyV8;
+              snapshotV8 = if lib.hasPrefix "aarch64" triple then arm64SimulatingV8 else rustyV8;
               bindgenClang = pkgs.writeShellScript "clang" ''
                 case " $* " in
                   *" --target=x86_64-linux-android"* | *" --target=aarch64-linux-android"*) exec ${ndkBin}/clang "$@" ;;
@@ -402,6 +401,12 @@
           // lib.optionalAttrs (android != null) {
             rusty-v8-android-x86_64 = rustyV8Android "x86_64-linux-android" null;
             rusty-v8-android-arm64 = rustyV8Android "aarch64-linux-android" null;
+            libdenort-snapshot-arm64 = buildCrate {
+              pname = "libdenort-snapshot-arm64";
+              cargoExtraArgs = "-p denort_desktop";
+              artifact = "lib/${libdenortName}";
+              v8Archive = arm64SimulatingV8;
+            };
             libdenort-android-x86_64 = libdenortAndroid "x86_64" "x86_64-linux-android";
             libdenort-android-arm64 = libdenortAndroid "arm64-v8a" "aarch64-linux-android";
           };

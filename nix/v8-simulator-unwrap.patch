@@ -1,0 +1,19 @@
+--- a/v8/src/execution/simulator-base.h
++++ b/v8/src/execution/simulator-base.h
+@@ -187,9 +187,13 @@
+   }
+ 
+   static void* UnwrapRedirection(intptr_t reg) {
+-    Redirection* redirection = FromInstruction(
+-        reinterpret_cast<Instruction*>(reinterpret_cast<void*>(reg)));
+-    return redirection->external_function();
++    for (Redirection* redirection = SimulatorBase::redirection();
++         redirection != nullptr; redirection = redirection->next_) {
++      if (redirection->address_of_instruction() == static_cast<Address>(reg)) {
++        return redirection->external_function();
++      }
++    }
++    return reinterpret_cast<void*>(reg);
+   }
+ 
+   static void DeleteChain(Redirection* redirection) {

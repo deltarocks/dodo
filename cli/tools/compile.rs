@@ -38,6 +38,7 @@ use crate::graph_util::ModuleGraphCreator;
 use crate::standalone::binary::StartupSnapshotSegment;
 use crate::standalone::binary::WriteBinOptions;
 use crate::standalone::binary::is_standalone_binary;
+use crate::standalone::binary::snapshot_builder_path;
 use crate::standalone::binary::snapshot_vfs_root;
 use crate::util::file_watcher;
 use crate::util::file_watcher::WatcherCommunicator;
@@ -77,7 +78,7 @@ async fn compile_inner(
   watcher_communicator: Option<Arc<WatcherCommunicator>>,
 ) -> Result<(), AnyError> {
   if compile_flags.snapshot {
-    validate_snapshot_flags(&compile_flags)?;
+    validate_snapshot_flags(&compile_flags, false)?;
   }
   // Framework detection: when the source is a directory, detect the
   // framework and generate an entrypoint automatically.
@@ -885,9 +886,17 @@ pub async fn compile_binary(
 
 pub fn validate_snapshot_flags(
   compile_flags: &CompileFlags,
+  is_desktop: bool,
 ) -> Result<(), AnyError> {
   let target = crate::args::resolve_compile_target(compile_flags);
-  if target != env!("TARGET") {
+  if target != env!("TARGET")
+    && snapshot_builder_path(compile_flags, is_desktop).is_none()
+  {
+    if is_desktop && target.contains("android") {
+      bail!(
+        "--snapshot for {target} needs DENORT_DESKTOP_SNAPSHOT_BIN, a libdenort that runs on this machine with the V8 of that architecture"
+      );
+    }
     bail!(
       "--snapshot is only supported when compiling for the host target ({}), got {}",
       env!("TARGET"),
