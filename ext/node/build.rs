@@ -4,7 +4,12 @@ use std::env;
 use std::path::PathBuf;
 
 fn main() {
-  println!("cargo:rustc-env=TARGET={}", env::var("TARGET").unwrap());
+  println!("cargo:rerun-if-env-changed=DENO_SNAPSHOT_TARGET");
+  println!(
+    "cargo:rustc-env=TARGET={}",
+    env::var("DENO_SNAPSHOT_TARGET")
+      .unwrap_or_else(|_| env::var("TARGET").unwrap())
+  );
 
   // Compile llhttp (Node.js HTTP/1.1 parser)
   let llhttp_dir = PathBuf::from("ops/llhttp/c");

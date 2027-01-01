@@ -258,6 +258,11 @@ pub fn op_node_fs_constants() -> FsConstants {
   let mut constants = common_unix_fs_constants();
   constants.o_noatime = Some(libc::O_NOATIME);
   constants.o_direct = Some(libc::O_DIRECT);
+  if cfg!(target_arch = "x86_64") && env!("TARGET").starts_with("aarch64") {
+    constants.o_directory = Some(0o40000);
+    constants.o_nofollow = Some(0o100000);
+    constants.o_direct = Some(0o200000);
+  }
   constants
 }
 
