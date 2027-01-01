@@ -5130,7 +5130,7 @@ fn compile_target_aarch64_windows() {
 }
 
 #[test]
-fn desktop_target_android() {
+fn compile_and_desktop_target_android() {
   for target in ["aarch64-linux-android", "x86_64-linux-android"] {
     let r =
       flags_from_vec(svec!["deno", "desktop", "--target", target, "main.ts"]);
@@ -5139,10 +5139,12 @@ fn desktop_target_android() {
     };
     assert_eq!(desktop.target.as_deref(), Some(target));
 
-    assert!(
-      flags_from_vec(svec!["deno", "compile", "--target", target, "main.ts"])
-        .is_err()
-    );
+    let r =
+      flags_from_vec(svec!["deno", "compile", "--target", target, "main.ts"]);
+    let DenoSubcommand::Compile(compile) = r.unwrap().subcommand else {
+      panic!("expected compile subcommand");
+    };
+    assert_eq!(compile.target.as_deref(), Some(target));
   }
 }
 

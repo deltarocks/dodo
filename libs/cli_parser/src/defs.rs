@@ -19,15 +19,6 @@ const SUPPORTED_OS: &[&str] = &[
   "aarch64-pc-windows-msvc",
   "x86_64-apple-darwin",
   "aarch64-apple-darwin",
-];
-
-const DESKTOP_TARGETS: &[&str] = &[
-  "x86_64-unknown-linux-gnu",
-  "aarch64-unknown-linux-gnu",
-  "x86_64-pc-windows-msvc",
-  "aarch64-pc-windows-msvc",
-  "x86_64-apple-darwin",
-  "aarch64-apple-darwin",
   "aarch64-linux-android",
   "x86_64-linux-android",
 ];
@@ -3118,7 +3109,7 @@ pub static DESKTOP_SUBCOMMAND: CommandDef = CommandDef {
       .long("target")
       .action(ArgAction::Set)
       .num_args(NumArgs::Exact(1))
-      .value_parser(ValueParser::Choices(DESKTOP_TARGETS))
+      .value_parser(ValueParser::Choices(SUPPORTED_OS))
 .help("Target OS architecture"),
     ArgDef::new("no-code-cache")
       .long("no-code-cache")

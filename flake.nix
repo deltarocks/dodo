@@ -271,7 +271,7 @@
                     ln -s ${snapshotV8} $out/librusty_v8_release_${rustTarget}.a.gz
                     ln -s ${rustyV8Android triple null}/* $out/
                   '';
-                  cargoExtraArgs = "--locked -p denort_desktop --target ${triple}";
+                  cargoExtraArgs = "--locked -p denort_desktop -p denort --target ${triple}";
                   nativeBuildInputs = commonArgs.nativeBuildInputs ++ [ pkgs.rust-bindgen-unwrapped ];
                   DENO_SNAPSHOT_TARGET = triple;
                   CLANG_PATH = bindgenClang;
@@ -304,7 +304,9 @@
                 installPhaseCommand = ''
                   install -Dm644 target/${triple}/release/libdenort.so $symbols/${abi}/libdenort.so
                   install -Dm644 target/${triple}/release/libdenort.so $out/lib/${abi}/libdenort.so
-                  ${ndkBin}/llvm-strip --strip-unneeded $out/lib/${abi}/libdenort.so
+                  install -Dm755 target/${triple}/release/denort $symbols/${abi}/denort
+                  install -Dm755 target/${triple}/release/denort $out/bin/denort
+                  ${ndkBin}/llvm-strip --strip-unneeded $out/lib/${abi}/libdenort.so $out/bin/denort
                 '';
               }
             );
