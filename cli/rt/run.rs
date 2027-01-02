@@ -1745,13 +1745,18 @@ pub async fn run_with_options(
     startup_snapshot.filter(|_| runs_snapshot_entrypoint);
   let code_cache = match metadata.code_cache_key {
     Some(_) if snapshot_build_out.is_some() => None,
-    Some(code_cache_key) => Some(Arc::new(DenoCompileCodeCache::new(
-      root_path.with_file_name(format!(
-        "{}.cache",
-        root_path.file_name().unwrap().to_string_lossy()
-      )),
-      code_cache_key,
-    ))),
+    Some(code_cache_key) => {
+      let file_name =
+        format!("{}.cache", root_path.file_name().unwrap().to_string_lossy());
+      Some(Arc::new(DenoCompileCodeCache::new(
+        if metadata.vfs_root.is_some() {
+          std::env::temp_dir().join(file_name)
+        } else {
+          root_path.with_file_name(file_name)
+        },
+        code_cache_key,
+      )))
+    }
     None => {
       log::debug!("Code cache disabled.");
       None

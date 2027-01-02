@@ -170,6 +170,17 @@
         "output": "ipc 0\nhttp2 hello\ncanvas image/png\n"
       }]
     },
+    "code_cache_in_temp_dir": {
+      "steps": [{
+        "if": "unix",
+        "args": "compile -A --snapshot --output app code_cache.ts",
+        "output": "[WILDCARD]"
+      }, {
+        "if": "unix",
+        "args": "run -A code_cache_check.ts",
+        "output": "code_cache_check.out"
+      }]
+    },
     "cross_target": {
       "args": "compile -A --snapshot --target x86_64-pc-windows-msvc --output app main.ts",
       "output": "cross_target.out",
