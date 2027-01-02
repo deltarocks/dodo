@@ -207,6 +207,26 @@ impl<'de> Deserialize<'de> for StdioOrFd {
   }
 }
 
+#[cfg(target_os = "android")]
+fn clear_signal_mask() -> std::io::Result<()> {
+  // SAFETY: these calls are async-signal-safe and the set is initialized by
+  // sigemptyset before it is read.
+  let result = unsafe {
+    let mut none = std::mem::MaybeUninit::uninit();
+    libc::sigemptyset(none.as_mut_ptr());
+    libc::pthread_sigmask(
+      libc::SIG_SETMASK,
+      none.as_ptr(),
+      std::ptr::null_mut(),
+    )
+  };
+  if result == 0 {
+    Ok(())
+  } else {
+    Err(std::io::Error::from_raw_os_error(result))
+  }
+}
+
 #[cfg(unix)]
 fn should_clear_supplementary_groups(
   uid: Option<u32>,
@@ -927,6 +947,9 @@ fn create_command(
         }
       }
     }
+
+    #[cfg(target_os = "android")]
+    command.pre_exec(clear_signal_mask);
 
     let detached = args.detached;
     let should_clear_groups = should_clear_supplementary_groups(uid, gid);
