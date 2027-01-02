@@ -11,6 +11,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=DENO_SNAPSHOT_IMPORT_GRAPH");
     println!("cargo:rerun-if-env-changed=DENO_SNAPSHOT_MINIFY_SOURCES");
     println!("cargo:rerun-if-env-changed=DENO_SNAPSHOT_TARGET");
+    println!("cargo:rerun-if-env-changed=DENO_CLI_SNAPSHOT");
   }
   #[cfg(not(feature = "disable"))]
   {
@@ -40,10 +41,13 @@ fn create_cli_snapshot(
   };
 
   let output = deno_runtime::snapshot::create_runtime_snapshot(
-    snapshot_path,
+    snapshot_path.clone(),
     snapshot_options,
     vec![],
   );
+  if let Some(path) = std::env::var_os("DENO_CLI_SNAPSHOT") {
+    std::fs::copy(path, snapshot_path).unwrap();
+  }
 
   let consumed: HashSet<&str> = output
     .consumed_lazy_specifiers

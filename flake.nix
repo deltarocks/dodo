@@ -202,7 +202,12 @@
                 }
                 // meta;
               }
-              // lib.optionalAttrs (snapshotTarget != null) { DENO_SNAPSHOT_TARGET = snapshotTarget; }
+              // lib.optionalAttrs (snapshotTarget != null) {
+                DENO_SNAPSHOT_TARGET = snapshotTarget;
+                postInstall = ''
+                  install -Dm644 "$(find target/release/build -path '*deno_snapshots*' -name CLI_SNAPSHOT.bin)" $out/share/CLI_SNAPSHOT.bin
+                '';
+              }
             );
 
           buildBin =
@@ -234,6 +239,18 @@
               rustToolchain = rust.override { targets = [ triple ]; };
             };
           arm64SimulatingV8 = "${rustyV8Android rustTarget "arm64"}/librusty_v8_release_${rustTarget}.a.gz";
+          snapshotBuilder =
+            triple:
+            let
+              isArm64 = lib.hasPrefix "aarch64" triple;
+            in
+            buildCrate {
+              pname = "libdenort-snapshot-${if isArm64 then "arm64" else "x86_64"}";
+              cargoExtraArgs = "-p denort_desktop -p denort";
+              artifact = "lib/${libdenortName}";
+              v8Archive = if isArm64 then arm64SimulatingV8 else rustyV8;
+              snapshotTarget = triple;
+            };
           libdenortAndroid =
             abi: triple:
             let
@@ -274,6 +291,7 @@
                   cargoExtraArgs = "--locked -p denort_desktop -p denort --target ${triple}";
                   nativeBuildInputs = commonArgs.nativeBuildInputs ++ [ pkgs.rust-bindgen-unwrapped ];
                   DENO_SNAPSHOT_TARGET = triple;
+                  DENO_CLI_SNAPSHOT = "${snapshotBuilder triple}/share/CLI_SNAPSHOT.bin";
                   CLANG_PATH = bindgenClang;
                   ANDROID_NDK_ROOT = android.ndkRoot;
                   "CC_${lower}" = clang;
@@ -406,19 +424,8 @@
           // lib.optionalAttrs (android != null) {
             rusty-v8-android-x86_64 = rustyV8Android "x86_64-linux-android" null;
             rusty-v8-android-arm64 = rustyV8Android "aarch64-linux-android" null;
-            libdenort-snapshot-x86_64 = buildCrate {
-              pname = "libdenort-snapshot-x86_64";
-              cargoExtraArgs = "-p denort_desktop";
-              artifact = "lib/${libdenortName}";
-              snapshotTarget = "x86_64-linux-android";
-            };
-            libdenort-snapshot-arm64 = buildCrate {
-              pname = "libdenort-snapshot-arm64";
-              cargoExtraArgs = "-p denort_desktop";
-              artifact = "lib/${libdenortName}";
-              v8Archive = arm64SimulatingV8;
-              snapshotTarget = "aarch64-linux-android";
-            };
+            libdenort-snapshot-x86_64 = snapshotBuilder "x86_64-linux-android";
+            libdenort-snapshot-arm64 = snapshotBuilder "aarch64-linux-android";
             libdenort-android-x86_64 = libdenortAndroid "x86_64" "x86_64-linux-android";
             libdenort-android-arm64 = libdenortAndroid "arm64-v8a" "aarch64-linux-android";
           };

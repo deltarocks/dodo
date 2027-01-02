@@ -407,7 +407,10 @@ impl<'a> DenoCompileBinaryWriter<'a> {
         .filter(|_| options.startup_snapshot.is_none())
       {
         Some(path) => std::fs::read(&path).with_context(|| {
-          format!("Could not find libdenort at '{}'", path.to_string_lossy())
+          format!(
+            "Could not find the snapshot builder at '{}'",
+            path.to_string_lossy()
+          )
         })?,
         None => self.get_base_binary(options.compile_flags).await?,
       };
@@ -2239,13 +2242,21 @@ pub fn snapshot_builder_path(
   compile_flags: &CompileFlags,
   is_desktop: bool,
 ) -> Option<OsString> {
-  if !is_desktop
-    || !compile_flags.snapshot
+  if !compile_flags.snapshot
     || !resolve_compile_target(compile_flags).contains("android")
   {
     return None;
   }
-  env::var_os("DENORT_DESKTOP_SNAPSHOT_BIN").filter(|path| !path.is_empty())
+  env::var_os(snapshot_builder_env_var(is_desktop))
+    .filter(|path| !path.is_empty())
+}
+
+pub fn snapshot_builder_env_var(is_desktop: bool) -> &'static str {
+  if is_desktop {
+    "DENORT_DESKTOP_SNAPSHOT_BIN"
+  } else {
+    "DENORT_SNAPSHOT_BIN"
+  }
 }
 
 fn get_native_binary_path(

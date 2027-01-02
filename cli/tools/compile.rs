@@ -38,6 +38,7 @@ use crate::graph_util::ModuleGraphCreator;
 use crate::standalone::binary::StartupSnapshotSegment;
 use crate::standalone::binary::WriteBinOptions;
 use crate::standalone::binary::is_standalone_binary;
+use crate::standalone::binary::snapshot_builder_env_var;
 use crate::standalone::binary::snapshot_builder_path;
 use crate::standalone::binary::snapshot_vfs_root;
 use crate::util::file_watcher;
@@ -892,9 +893,11 @@ pub fn validate_snapshot_flags(
   if target != env!("TARGET")
     && snapshot_builder_path(compile_flags, is_desktop).is_none()
   {
-    if is_desktop && target.contains("android") {
+    if target.contains("android") {
       bail!(
-        "--snapshot for {target} needs DENORT_DESKTOP_SNAPSHOT_BIN, a libdenort that runs on this machine with the V8 of that architecture"
+        "--snapshot for {target} needs {}, a {} that runs on this machine with the V8 of that architecture",
+        snapshot_builder_env_var(is_desktop),
+        if is_desktop { "libdenort" } else { "denort" },
       );
     }
     bail!(
